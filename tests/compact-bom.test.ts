@@ -5,6 +5,7 @@ import { mkdirSync, openSync, closeSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium, expect } from '@playwright/test'
+import ExcelJS from 'exceljs'
 import { deliveryFixture } from './helpers/delivery-fixture'
 const f = await deliveryFixture('hd_compact_bom')
 const probe = createServer()
@@ -37,7 +38,31 @@ try {
     errors: string[] = []
   p.on('pageerror', (e) => errors.push(e.message))
   const id = await f.project()
-  await f.importBom(id, 65)
+  const book = new ExcelJS.Workbook()
+  await book.xlsx.load(Buffer.from(await f.workbook(65)))
+  const sheet = book.worksheets[0]!
+  sheet.getCell('D6').value = '三相异步电动机定子总成（含绕组及绝缘）'
+  sheet.getCell('C7').value = 'HD-2026-YE5-250M-4-ROTOR-001'
+  sheet.getCell('D7').value = '高效电机转子组件及动平衡总成'
+  sheet.getCell('E7').value = 'YE5-250M-4 / 55kW / 380V / B3'
+  const form = new FormData()
+  form.set(
+    'file',
+    new File([new Uint8Array(await book.xlsx.writeBuffer())], 'wide-bom.xlsx'),
+  )
+  const preview = await f.call(
+    'technical',
+    `/projects/${id}/bom/import-preview`,
+    'POST',
+    form,
+  )
+  await f.call(
+    'technical',
+    `/projects/${id}/bom/import`,
+    'POST',
+    { previewToken: preview.previewToken },
+    201,
+  )
   const url = `${root}/npi?view=projects&project=${id}&tab=bom`
   await test('BOM has compact rows, a focused grid, and complete details without row action clutter', async () => {
     await p.goto(url)
@@ -75,6 +100,107 @@ try {
     )
     await p.screenshot({
       path: 'runtime/test-evidence/compact-bom-desktop.png',
+    })
+  })
+  await test('BOM prioritizes names and codes, resizes by drag or keyboard, remembers widths and restores automatic layout', async () => {
+    const table = p.getByRole('table', { name: '完整BOM明细', exact: true })
+    const widths = () =>
+      table
+        .locator('thead th')
+        .evaluateAll((cells) =>
+          cells.map((cell) => cell.getBoundingClientRect().width),
+        )
+    const initial = await widths()
+    assert(initial[1]! >= 280 && initial[2]! >= 200)
+    assert(initial[3]! <= 110)
+    await p.setViewportSize({ width: 1700, height: 960 })
+    await expect
+      .poll(async () => (await widths())[1]!)
+      .toBeGreaterThan(initial[1]! + 50)
+    await expect
+      .poll(async () => (await widths())[2]!)
+      .toBeGreaterThan(initial[2]! + 25)
+    assert(Math.abs((await widths())[3]! - initial[3]!) < 1)
+    await p.setViewportSize({ width: 1440, height: 960 })
+    await expect
+      .poll(async () => Math.abs((await widths())[1]! - initial[1]!))
+      .toBeLessThan(2)
+    const nameHandle = p.getByRole('separator', {
+      name: '调整零部件名称列宽',
+      exact: true,
+    })
+    const box = (await nameHandle.boundingBox())!
+    await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await p.mouse.down()
+    await p.mouse.move(box.x + box.width / 2 + 90, box.y + box.height / 2, {
+      steps: 8,
+    })
+    await p.mouse.up()
+    await expect
+      .poll(async () => Math.abs((await widths())[1]! - initial[1]! - 90))
+      .toBeLessThan(2)
+    const resized = (await widths())[1]!
+    await p.reload()
+    await expect(table).toBeVisible()
+    await expect
+      .poll(async () => Math.abs((await widths())[1]! - resized))
+      .toBeLessThan(2)
+    await p
+      .getByRole('separator', { name: '调整物料编码列宽', exact: true })
+      .press('ArrowRight')
+    const codeWidth = (await widths())[2]!
+    await p
+      .getByRole('separator', { name: '调整物料编码列宽', exact: true })
+      .press('Shift+ArrowRight')
+    await expect
+      .poll(async () => Math.abs((await widths())[2]! - codeWidth - 40))
+      .toBeLessThan(2)
+    // Escape cancels a drag; releasing outside the header is handled by pointer capture.
+    const beforeCancel = (await widths())[1]!
+    const handle = (await nameHandle.boundingBox())!
+    await p.mouse.move(handle.x + 5, handle.y + 12)
+    await p.mouse.down()
+    await p.mouse.move(handle.x + 85, handle.y + 100, { steps: 5 })
+    await p.keyboard.press('Escape')
+    await p.mouse.up()
+    await expect
+      .poll(async () => Math.abs((await widths())[1]! - beforeCancel))
+      .toBeLessThan(2)
+    await nameHandle.dblclick()
+    assert(
+      !JSON.parse(
+        (await p.evaluate(() =>
+          localStorage.getItem('hd-plm:bom-column-widths:v1'),
+        )) || '{}',
+      ).name,
+    )
+    await p.getByRole('button', { name: '自适应列宽', exact: true }).click()
+    await expect
+      .poll(async () => Math.abs((await widths())[1]! - initial[1]!))
+      .toBeLessThan(2)
+    await p.reload()
+    await expect(table).toBeVisible()
+    await expect
+      .poll(async () => Math.abs((await widths())[1]! - initial[1]!))
+      .toBeLessThan(2)
+    await p.getByRole('button', { name: '专注明细', exact: true }).click()
+    // Horizontal scrolling keeps identity visible on desktop without covering other cells.
+    await p
+      .getByRole('separator', { name: '调整规格列宽', exact: true })
+      .press('Shift+ArrowRight')
+    const grid = p.locator('.npi-bom-grid')
+    await grid.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth
+    })
+    await expect(
+      p.getByRole('button', { name: '回复PART-0第6行完成时间', exact: true }),
+    ).toBeInViewport()
+    await grid.evaluate((el) => {
+      el.scrollLeft = 0
+    })
+    await p.getByRole('button', { name: '自适应列宽', exact: true }).click()
+    await p.screenshot({
+      path: 'runtime/test-evidence/bom-columns-desktop.png',
     })
   })
   await test('Shift selection carries only selected parts into reply; Enter and Ctrl+D preserve dates and reschedule reasons', async () => {
@@ -196,10 +322,22 @@ try {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     )
+    await expect(
+      p.getByRole('table', { name: '完整BOM明细', exact: true }),
+    ).toHaveAttribute('data-pin-name', 'false')
     await p.getByLabel('查看PART-0第6行明细', { exact: true }).click()
     await expect(p.getByRole('dialog')).toContainText('规格0')
     await p.keyboard.press('Escape')
     await p.screenshot({ path: 'runtime/test-evidence/compact-bom-mobile.png' })
+    await p.locator('.npi-bom-grid').evaluate((el) => {
+      el.scrollLeft = el.scrollWidth
+    })
+    await expect(
+      p.getByRole('button', { name: '回复PART-0第6行完成时间', exact: true }),
+    ).toBeInViewport()
+    await p.screenshot({
+      path: 'runtime/test-evidence/bom-columns-mobile-scrolled.png',
+    })
   })
   assert.deepEqual(errors, [])
 } finally {

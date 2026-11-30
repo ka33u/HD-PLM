@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useRef } from 'react'
 import { selectRange } from './table-selection'
+import { bomColumns, useBomColumns } from './use-bom-columns'
 import type { BomRow } from '../../lib/npi/bom'
 import type { NpiTracking } from '../../lib/npi/service'
 const states: Record<string, string> = {
@@ -40,16 +41,34 @@ export function NpiBomTable({
   canReply: (item: NpiTracking) => boolean
 }) {
   const anchor = useRef<string | null>(null)
+  const columns = useBomColumns()
   const eligible = rows.filter(canSelect).map((r) => r.id)
   const all = !!eligible.length && eligible.every((id) => selected.includes(id))
   return (
     <table
-      className="npi-table npi-bom-table npi-bom-dense"
+      ref={columns.tableRef}
+      className={`npi-table npi-bom-table npi-bom-dense${columns.resizing ? ' is-resizing' : ''}`}
       aria-label="完整BOM明细"
+      data-pin-name={columns.pinName}
+      style={{ width: columns.width }}
     >
+      <caption>
+        <div className="npi-bom-column-tools">
+          <button
+            type="button"
+            className="npi-link"
+            onClick={columns.reset}
+            title="按可用空间分配列宽，优先显示名称和物料编码"
+          >
+            自适应列宽
+          </button>
+          <span>拖动表头分隔线调整 · 双击恢复单列</span>
+        </div>
+      </caption>
       <colgroup>
-        {[34, 220, 125, 160, 76, 92, 110, 75, 68].map((width, i) => (
-          <col key={i} style={{ width: i === 3 ? undefined : width }} />
+        <col style={{ width: 34 }} />
+        {columns.widths.map((width, i) => (
+          <col key={bomColumns[i]!.key} style={{ width }} />
         ))}
       </colgroup>
       <thead>
@@ -74,14 +93,15 @@ export function NpiBomTable({
               }
             />
           </th>
-          <th>零部件名称</th>
-          <th>物料编码</th>
-          <th>规格</th>
-          <th>数量</th>
-          <th>责任人</th>
-          <th>预计完成</th>
-          <th>状态</th>
-          <th>操作</th>
+          {bomColumns.map((column, i) => (
+            <th key={column.key} scope="col">
+              {column.label}
+              <span
+                className={`npi-bom-resizer${columns.resizing === column.key ? ' is-active' : ''}`}
+                {...columns.handle(column, columns.widths[i]!)}
+              />
+            </th>
+          ))}
         </tr>
       </thead>
       <tbody>
