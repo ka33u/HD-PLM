@@ -69,7 +69,7 @@ try {
     const rows = p.locator('[data-bom-row]')
     await expect(rows).toHaveCount(65)
     assert((await rows.first().boundingBox())!.height <= 36)
-    await expect(rows.first().getByRole('button')).toHaveCount(2)
+    await expect(rows.first().getByRole('button')).toHaveCount(3)
     await expect(
       p.getByRole('button', { name: '转交采购', exact: true }),
     ).toHaveCount(0)

@@ -22,6 +22,7 @@ export function NpiBomTable({
   canSelect,
   onDetails,
   onReply,
+  onComplete,
   canReply,
   selectionLabel = '选择本页可分配任务',
   missingTaskLabel = '待复核',
@@ -38,6 +39,7 @@ export function NpiBomTable({
   canSelect: (r: BomRow) => boolean
   onDetails: (r: BomRow) => void
   onReply: (item: NpiTracking) => void
+  onComplete: (item: NpiTracking) => void
   canReply: (item: NpiTracking) => boolean
 }) {
   const anchor = useRef<string | null>(null)
@@ -188,13 +190,22 @@ export function NpiBomTable({
               </td>
               <td>
                 {t && canReply(t) ? (
-                  <button
-                    className="npi-link"
-                    onClick={() => onReply(t)}
-                    aria-label={`回复${r.materialCode}第${r.rowNo}行完成时间`}
-                  >
-                    {t.currentCommittedDate ? '改期' : '回复'}
-                  </button>
+                  <div className="npi-bom-row-actions">
+                    <button
+                      className="npi-link"
+                      onClick={() => onReply(t)}
+                      aria-label={`回复${r.materialCode}第${r.rowNo}行完成时间`}
+                    >
+                      {t.currentCommittedDate ? '改期' : '回复'}
+                    </button>
+                    <button
+                      className="npi-link"
+                      onClick={() => onComplete(t)}
+                      aria-label={`确认${r.materialCode}第${r.rowNo}行${t.trackingType === 'purchase' ? '到货' : '完成'}`}
+                    >
+                      {t.trackingType === 'purchase' ? '到货' : '完成'}
+                    </button>
+                  </div>
                 ) : (
                   <button className="npi-link" onClick={() => onDetails(r)}>
                     明细

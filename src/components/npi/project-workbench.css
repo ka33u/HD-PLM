@@ -290,6 +290,16 @@
 .npi-delivery-dense th:last-child {
   width: 80px;
 }
+.npi-delivery-dense th:last-child,
+.npi-delivery-dense td:last-child {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  box-shadow: -1px 0 0 #e4eaf3;
+}
+.npi-delivery-dense th:last-child {
+  z-index: 3;
+}
 .npi-delivery-dense tbody tr:nth-child(even) td {
   background: #fbfcfe;
 }
@@ -345,6 +355,10 @@
   .npi-delivery-dense {
     display: table;
     min-width: 1000px;
+  }
+  .npi-delivery-dense th:first-child,
+  .npi-delivery-dense td:first-child {
+    left: auto;
   }
   .npi-delivery-dense thead {
     display: table-header-group;

@@ -224,6 +224,16 @@
 .npi-bom-dense th:nth-child(2) {
   z-index: 3;
 }
+.npi-bom-dense th:last-child,
+.npi-bom-dense td:last-child {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  box-shadow: -1px 0 0 #e4eaf3;
+}
+.npi-bom-dense th:last-child {
+  z-index: 3;
+}
 .npi-bom-dense input[type='checkbox'] {
   width: 15px;
   height: 15px;
@@ -270,6 +280,16 @@
 .npi-bom-dense .npi-link {
   padding: 0;
   font-size: 12px;
+}
+.npi-bom-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+.npi-bom-detail-reply {
+  justify-content: flex-start;
+  margin: 12px 0;
 }
 .npi-bom-status {
   font-size: 11px;

@@ -1707,6 +1707,7 @@ export function NpiWorkspace() {
                   })
                 }
                 onReply={showPromise}
+                onComplete={showComplete}
                 onDetails={setTaskDetails}
                 canReply={canReply}
                 renderTable={trackingTable}
@@ -2651,6 +2652,7 @@ export function NpiWorkspace() {
                               itemIds: [t.id],
                             })
                           }
+                          onComplete={showComplete}
                         />
                         {!visibleBom.length && (
                           <Empty
@@ -2963,6 +2965,35 @@ export function NpiWorkspace() {
               {bomDetailRow.materialCode} · 原表第{bomDetailRow.rowNo}行 ·{' '}
               {bomDetailRow.level}级 · {project.code}
             </DialogDescription>
+            {bomVersion === project.activeBomImportId &&
+              trackingByBom.get(bomDetailRow.id) &&
+              canReply(trackingByBom.get(bomDetailRow.id)!) && (
+                <div className="npi-actions npi-bom-detail-reply">
+                  <button
+                    className="npi-button"
+                    onClick={() => {
+                      showComplete(trackingByBom.get(bomDetailRow.id)!)
+                      setBomDetailRow(null)
+                    }}
+                  >
+                    {trackingByBom.get(bomDetailRow.id)!.trackingType ===
+                    'purchase'
+                      ? '确认到货'
+                      : '确认完成'}
+                  </button>
+                  <button
+                    className="npi-button secondary"
+                    onClick={() => {
+                      showPromise(trackingByBom.get(bomDetailRow.id)!)
+                      setBomDetailRow(null)
+                    }}
+                  >
+                    {trackingByBom.get(bomDetailRow.id)!.currentCommittedDate
+                      ? '修改预计日期'
+                      : '回复预计日期'}
+                  </button>
+                </div>
+              )}
             <dl className="npi-bom-detail-grid">
               {[
                 ['规格', bomDetailRow.specification],

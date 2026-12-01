@@ -28,6 +28,7 @@ export function NpiProjectWorkbench({
   onAssign,
   onQuick,
   onReply,
+  onComplete,
   onDetails,
   canReply,
   renderTable,
@@ -42,6 +43,7 @@ export function NpiProjectWorkbench({
   onAssign: (id: string, items: NpiTracking[]) => void
   onQuick: (id: string, itemIds?: string[]) => void
   onReply: (item: NpiTracking) => void
+  onComplete: (item: NpiTracking) => void
   onDetails: (item: NpiTracking) => void
   canReply: (item: NpiTracking) => boolean
   renderTable: (items: NpiTracking[]) => ReactNode
@@ -480,6 +482,7 @@ export function NpiProjectWorkbench({
                 else setDetails(r)
               }}
               onReply={onReply}
+              onComplete={onComplete}
               canReply={canReply}
             />
           </div>

@@ -32,7 +32,7 @@ export const bomColumns = [
   { key: 'owner', label: '责任人', width: 88, min: 72, max: 240, grow: 0 },
   { key: 'date', label: '预计完成', width: 104, min: 100, max: 200, grow: 0 },
   { key: 'status', label: '状态', width: 68, min: 64, max: 140, grow: 0 },
-  { key: 'actions', label: '操作', width: 60, min: 56, max: 140, grow: 0 },
+  { key: 'actions', label: '操作', width: 96, min: 88, max: 160, grow: 0 },
 ] as const
 type Column = (typeof bomColumns)[number]
 type Widths = Partial<Record<Column['key'], number>>
