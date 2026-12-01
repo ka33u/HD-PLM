@@ -3,6 +3,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Search, Zap } from 'lucide-react'
 import { NpiBomTable } from './NpiBomTable'
 import { NpiDeliveryList } from './NpiDeliveryList'
+import type {
+  DeliveryBatchRequest,
+  DeliveryTableRenderer,
+} from './NpiDeliveryList'
 import { NpiPagination, usePagination } from './NpiPagination'
 import { stageLabels } from './navigation'
 import {
@@ -11,7 +15,6 @@ import {
   DialogDescription,
   DialogTitle,
 } from '../ui/Dialog'
-import type { ReactNode } from 'react'
 import type { BomRow } from '../../lib/npi/bom'
 import type { NpiMetadata, NpiTracking } from '../../lib/npi/service'
 import type { ProjectWorkbench } from '../../lib/npi/project-workbench'
@@ -27,6 +30,7 @@ export function NpiProjectWorkbench({
   onOpenProject,
   onAssign,
   onQuick,
+  onBatch,
   onReply,
   onComplete,
   onDetails,
@@ -42,11 +46,12 @@ export function NpiProjectWorkbench({
   onOpenProject: (id: string) => void
   onAssign: (id: string, items: NpiTracking[]) => void
   onQuick: (id: string, itemIds?: string[]) => void
+  onBatch: (id: string, request: DeliveryBatchRequest) => void
   onReply: (item: NpiTracking) => void
   onComplete: (item: NpiTracking) => void
   onDetails: (item: NpiTracking) => void
   canReply: (item: NpiTracking) => boolean
-  renderTable: (items: NpiTracking[]) => ReactNode
+  renderTable: DeliveryTableRenderer
 }) {
   const [data, setData] = useState<ProjectWorkbench | null>(null),
     [loading, setLoading] = useState(true),
@@ -499,11 +504,14 @@ export function NpiProjectWorkbench({
         </div>
       ) : (
         <NpiDeliveryList
+          key={project.id}
           title={
             kind === 'manufacturing' ? '整机、工装与BOM外零件' : 'BOM外采购件'
           }
           items={extras}
           renderTable={renderTable}
+          canReply={canReply}
+          onBatch={(request) => onBatch(project.id, request)}
           onQuick={
             extras.some(canReply)
               ? () =>

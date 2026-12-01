@@ -59,6 +59,7 @@ jobs:
       - run: npm run test:project-workbench
       - run: npm run test:compact-bom
       - run: npm run test:browser
+      - run: npm run test:delivery-selection
       - run: npm run test:accounts-browser
       - run: npm run test:setup-browser
       - run: npm run test:issue-1

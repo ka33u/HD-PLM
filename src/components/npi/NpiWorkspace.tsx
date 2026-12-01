@@ -11,6 +11,7 @@ import {
   manufacturingOwnerHint,
 } from '../../lib/npi/manufacturing-owner'
 import { NpiDeliveryList } from './NpiDeliveryList'
+import type { DeliveryBatchRequest, DeliverySelection } from './NpiDeliveryList'
 import { NpiGuides } from './NpiGuides'
 import { NpiLifecycle } from './NpiLifecycle'
 import './workflow.css'
@@ -217,6 +218,8 @@ export function NpiWorkspace() {
     kind: 'manufacturing' | 'procurement'
     projectId?: string
     itemIds?: string[]
+    initialMode?: 'promise' | 'complete'
+    scopeLabel?: string
   } | null>(null)
   const routeInitialized = useRef(false)
   const lastNavigationUrl = useRef(
@@ -1170,22 +1173,43 @@ export function NpiWorkspace() {
         (i.trackingType === 'purchase'
           ? meta?.actor.role === 'procurement'
           : ['technical', 'manufacturing'].includes(meta?.actor.role || ''))))
-  const trackingTable = (items: Array<NpiTracking>) => (
+  const showDeliveryBatch = (
+    projectId: string,
+    request: DeliveryBatchRequest,
+  ) => setQuickReply({ projectId, ...request, scopeLabel: '交付任务' })
+  const trackingTable = (
+    items: Array<NpiTracking>,
+    selection?: DeliverySelection,
+  ) => (
     <div className="npi-table-scroll npi-delivery-grid">
       <table
-        className="npi-table npi-tracking-table npi-delivery-dense"
+        className={`npi-table npi-tracking-table npi-delivery-dense${selection ? ' npi-delivery-selectable' : ''}`}
         aria-label="任务物料明细"
       >
         <thead>
           <tr>
-            <th>任务 / 物料</th>
-            <th>物料编码</th>
-            <th>数量</th>
+            {selection && (
+              <th className="npi-delivery-select-col">
+                <input
+                  type="checkbox"
+                  aria-label="选择本页可回复交付任务"
+                  checked={selection.all}
+                  disabled={!items.some(selection.canSelect)}
+                  ref={(node) => {
+                    if (node) node.indeterminate = selection.some
+                  }}
+                  onChange={selection.toggleAll}
+                />
+              </th>
+            )}
+            <th className="npi-delivery-name-col">任务 / 物料</th>
+            <th className="npi-delivery-code-col">物料编码</th>
+            <th className="npi-delivery-quantity-col">数量</th>
             <th>责任人</th>
             <th>要求日期</th>
             <th>预计完成</th>
             <th>实际完成</th>
-            <th>状态</th>
+            <th className="npi-delivery-status-col">状态</th>
             <th>操作</th>
           </tr>
         </thead>
@@ -1194,11 +1218,31 @@ export function NpiWorkspace() {
             <tr
               key={i.id}
               data-npi-item={i.id}
-              className={
-                focusedItemId === i.id ? 'npi-focused-item' : undefined
-              }
+              className={[
+                focusedItemId === i.id ? 'npi-focused-item' : '',
+                selection?.selected.has(i.id) ? 'is-selected' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
             >
-              <td data-label="任务 / 物料">
+              {selection && (
+                <td className="npi-delivery-select-col" data-label="选择">
+                  <input
+                    type="checkbox"
+                    aria-label={`选择${trackingIdentity(i)}交付任务`}
+                    checked={selection.selected.has(i.id)}
+                    disabled={!selection.canSelect(i)}
+                    onChange={(event) =>
+                      selection.toggle(
+                        i.id,
+                        event.target.checked,
+                        Boolean((event.nativeEvent as MouseEvent).shiftKey),
+                      )
+                    }
+                  />
+                </td>
+              )}
+              <td data-label="任务 / 物料" className="npi-delivery-name-col">
                 <div className="npi-delivery-name">
                   <button
                     className="npi-bom-name-link"
@@ -1707,6 +1751,7 @@ export function NpiWorkspace() {
                   })
                 }
                 onReply={showPromise}
+                onBatch={showDeliveryBatch}
                 onComplete={showComplete}
                 onDetails={setTaskDetails}
                 canReply={canReply}
@@ -2043,8 +2088,13 @@ export function NpiWorkspace() {
                 </TabsContent>
                 <TabsContent value="manufacturing">
                   <NpiDeliveryList
+                    key={project.id}
                     items={project.items}
                     renderTable={trackingTable}
+                    canReply={canReply}
+                    onBatch={(request) =>
+                      showDeliveryBatch(project.id, request)
+                    }
                     onAdd={
                       canManage && project.currentNpiStage !== 'completed'
                         ? showExternal

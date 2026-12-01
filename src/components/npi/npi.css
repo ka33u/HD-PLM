@@ -995,21 +995,22 @@
 .npi-tracking-table td:first-child {
   overflow-wrap: anywhere;
 }
+/* Legacy card layouts must not override compact delivery grids. */
 @media (max-width: 760px) {
-  .npi-tracking-table,
-  .npi-tracking-table tbody {
+  .npi-tracking-table:not(.npi-delivery-dense),
+  .npi-tracking-table:not(.npi-delivery-dense) tbody {
     display: block;
     width: 100%;
   }
-  .npi-tracking-table thead {
+  .npi-tracking-table:not(.npi-delivery-dense) thead {
     display: none;
   }
-  .npi-tracking-table tr {
+  .npi-tracking-table:not(.npi-delivery-dense) tr {
     display: block;
     border-top: 1px solid #e1e7ef;
     padding: 14px 16px;
   }
-  .npi-tracking-table td {
+  .npi-tracking-table:not(.npi-delivery-dense) td {
     display: flex;
     justify-content: space-between;
     gap: 12px;
@@ -1018,37 +1019,37 @@
     min-width: 0;
     font-size: 14px;
   }
-  .npi-tracking-table td::before {
+  .npi-tracking-table:not(.npi-delivery-dense) td::before {
     content: attr(data-label);
     color: #8393a9;
     white-space: nowrap;
     font-size: 13px;
   }
-  .npi-tracking-table td:first-child {
+  .npi-tracking-table:not(.npi-delivery-dense) td:first-child {
     display: block;
     padding: 4px 0 12px;
   }
-  .npi-tracking-table td:first-child::before {
+  .npi-tracking-table:not(.npi-delivery-dense) td:first-child::before {
     display: none;
   }
-  .npi-tracking-table td:first-child strong {
+  .npi-tracking-table:not(.npi-delivery-dense) td:first-child strong {
     font-size: 16px;
   }
-  .npi-tracking-table td:first-child small {
+  .npi-tracking-table:not(.npi-delivery-dense) td:first-child small {
     white-space: normal;
   }
-  .npi-tracking-table td:last-child {
+  .npi-tracking-table:not(.npi-delivery-dense) td:last-child {
     padding-top: 12px;
   }
-  .npi-tracking-table .npi-row-actions {
+  .npi-tracking-table:not(.npi-delivery-dense) .npi-row-actions {
     justify-content: flex-end;
   }
-  .npi-tracking-table .npi-row-actions button {
+  .npi-tracking-table:not(.npi-delivery-dense) .npi-row-actions button {
     padding: 7px 14px;
     background: #edf3ff;
     border-radius: 4px;
   }
-  .npi-tracking-table tr:hover td {
+  .npi-tracking-table:not(.npi-delivery-dense) tr:hover td {
     background: transparent;
   }
 }

@@ -50,6 +50,8 @@ export function NpiQuickReply({
   kind,
   projectId,
   itemIds,
+  initialMode = 'promise',
+  scopeLabel = 'BOM',
   onClose,
   onSaved,
 }: {
@@ -58,6 +60,8 @@ export function NpiQuickReply({
   kind: 'manufacturing' | 'procurement'
   projectId?: string
   itemIds?: string[]
+  initialMode?: 'promise' | 'complete'
+  scopeLabel?: string
   onClose: () => void
   onSaved: () => Promise<void>
 }) {
@@ -67,13 +71,15 @@ export function NpiQuickReply({
     [selected, setSelected] = useState<Set<string>>(new Set())
   const [query, setQuery] = useState(''),
     [project, setProject] = useState(''),
-    [filter, setFilter] = useState(itemIds ? 'all' : 'pending')
+    [filter, setFilter] = useState(
+      itemIds || initialMode === 'complete' ? 'all' : 'pending',
+    )
   const [pageSize, setPageSize] = useState(50)
   const submittedIds = useRef(new Set<string>())
   const anchor = useRef<string | null>(null),
     initialized = useRef(false)
   const scope = useMemo(() => (itemIds ? new Set(itemIds) : null), [itemIds])
-  const [mode, setMode] = useState<'promise' | 'complete'>('promise')
+  const [mode, setMode] = useState<'promise' | 'complete'>(initialMode)
   const [batchDate, setBatchDate] = useState(''),
     [reason, setReason] = useState('')
   const [error, setError] = useState(''),
@@ -527,7 +533,7 @@ export function NpiQuickReply({
             </div>
             {scope && (
               <p className="npi-quick-scope">
-                仅显示从 BOM 带入的 {scope.size} 项 · 当前可回复{' '}
+                仅显示从 {scopeLabel} 带入的 {scope.size} 项 · 当前可回复{' '}
                 {rows.filter(canEdit).length} 项
                 {scope.size > 50 ? ' · 分批填写，每批最多50项' : ''}
               </p>

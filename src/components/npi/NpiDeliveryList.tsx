@@ -1,26 +1,50 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { trackingMaterialCode } from '../../lib/npi/tracking-reference'
-import { useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { NpiPagination, usePagination } from './NpiPagination'
+import { selectRange } from './table-selection'
 import type { ReactNode } from 'react'
 import type { NpiTracking } from '../../lib/npi/service'
+export type DeliveryBatchRequest = {
+  itemIds: string[]
+  kind: 'manufacturing' | 'procurement'
+  initialMode: 'promise' | 'complete'
+}
+export type DeliverySelection = {
+  selected: Set<string>
+  canSelect: (item: NpiTracking) => boolean
+  all: boolean
+  some: boolean
+  toggleAll: () => void
+  toggle: (id: string, checked: boolean, range: boolean) => void
+}
+export type DeliveryTableRenderer = (
+  items: NpiTracking[],
+  selection?: DeliverySelection,
+) => ReactNode
 export function NpiDeliveryList({
   items,
   renderTable,
   onAdd,
   onQuick,
+  onBatch,
+  canReply,
   title = '零部件、工装与整机任务',
 }: {
   items: NpiTracking[]
-  renderTable: (items: NpiTracking[]) => ReactNode
+  renderTable: DeliveryTableRenderer
   onAdd?: () => void
   onQuick?: () => void
+  onBatch: (request: DeliveryBatchRequest) => void
+  canReply: (item: NpiTracking) => boolean
   title?: string
 }) {
   const [kind, setKind] = useState('all'),
     [status, setStatus] = useState('unfinished'),
     [query, setQuery] = useState('')
   const start = useRef<HTMLDivElement>(null)
+  const anchor = useRef<string | null>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
   const active = useMemo(
     () =>
       items.filter(
@@ -69,27 +93,80 @@ export function NpiDeliveryList({
     [active, kind, status, query],
   )
   const page = usePagination(filtered, 50, start)
+  const eligible = new Map(
+    active.filter(canReply).map((item) => [item.id, item]),
+  )
+  // Recheck current ownership and completion on every refresh, including hidden pages.
+  const selected = new Set(selectedIds.filter((id) => eligible.has(id)))
+  useEffect(() => {
+    setSelectedIds((previous) => {
+      const next = previous.filter((id) => eligible.has(id))
+      return next.length === previous.length ? previous : next
+    })
+  }, [items, canReply])
+  const pageIds = page.items.filter(canReply).map((item) => item.id)
+  const all = !!pageIds.length && pageIds.every((id) => selected.has(id))
+  const groups = (['manufacturing', 'procurement'] as const)
+    .map((kind) => ({
+      kind,
+      itemIds: [...selected].filter((id) =>
+        kind === 'procurement'
+          ? eligible.get(id)!.trackingType === 'purchase'
+          : eligible.get(id)!.trackingType !== 'purchase',
+      ),
+    }))
+    .filter((group) => group.itemIds.length)
+  const hidden =
+    selected.size - filtered.filter((item) => selected.has(item.id)).length
+  const selection: DeliverySelection = {
+    selected,
+    canSelect: canReply,
+    all,
+    some: !all && pageIds.some((id) => selected.has(id)),
+    toggleAll: () =>
+      setSelectedIds(
+        all
+          ? [...selected].filter((id) => !pageIds.includes(id))
+          : [...new Set([...selected, ...pageIds])].slice(0, 200),
+      ),
+    toggle: (id, checked, range) => {
+      setSelectedIds(
+        selectRange(
+          [...selected],
+          pageIds,
+          id,
+          checked,
+          anchor.current,
+          range,
+          200,
+        ),
+      )
+      anchor.current = id
+    },
+  }
   return (
     <section className="npi-panel npi-delivery-panel" aria-label={title}>
       <div className="npi-panel-title">
         <div>
           <h2>{title}</h2>
           <p>
-            点击名称查看详情、附件与计划；批量回复可统一填日期或粘贴日期列。
+            勾选任务可批量回复或确认完成；Shift 连选，跨页保留，最多选择200项。
           </p>
         </div>
-        <div className="npi-actions">
-          {onQuick && (
-            <button className="npi-button" onClick={onQuick}>
-              快速回复完成时间
-            </button>
-          )}
-          {onAdd && (
-            <button className="npi-button secondary" onClick={onAdd}>
-              添加零件 / 工装
-            </button>
-          )}
-        </div>
+        {((onQuick && !selected.size) || onAdd) && (
+          <div className="npi-actions">
+            {onQuick && !selected.size && (
+              <button className="npi-button" onClick={onQuick}>
+                快速回复完成时间
+              </button>
+            )}
+            {onAdd && (
+              <button className="npi-button secondary" onClick={onAdd}>
+                添加零件 / 工装
+              </button>
+            )}
+          </div>
+        )}
       </div>
       <div className="npi-filters">
         {kinds.map(([value, label]) => (
@@ -135,9 +212,44 @@ export function NpiDeliveryList({
         </select>
         <span>共 {filtered.length} 项</span>
       </div>
+      {selected.size > 0 && (
+        <div className="npi-delivery-selection" aria-label="交付任务批量操作">
+          <span>
+            已选 {selected.size} 项
+            {hidden > 0 && ` · 其中 ${hidden} 项在当前筛选外`}
+          </span>
+          {groups.map((group) => (
+            <Fragment key={group.kind}>
+              <button
+                className="npi-button secondary"
+                onClick={() => onBatch({ ...group, initialMode: 'promise' })}
+              >
+                {group.kind === 'procurement' ? '采购回复' : '批量回复'}{' '}
+                {group.itemIds.length} 项
+              </button>
+              <button
+                className="npi-button"
+                onClick={() => onBatch({ ...group, initialMode: 'complete' })}
+              >
+                {group.kind === 'procurement' ? '批量到货' : '批量完成'}{' '}
+                {group.itemIds.length} 项
+              </button>
+            </Fragment>
+          ))}
+          <button
+            className="npi-link"
+            onClick={() => {
+              setSelectedIds([])
+              anchor.current = null
+            }}
+          >
+            清空选择
+          </button>
+        </div>
+      )}
       <div ref={start}>
         {page.items.length ? (
-          renderTable(page.items)
+          renderTable(page.items, selection)
         ) : (
           <p className="npi-module-empty">
             暂无符合条件的任务，请调整分类或筛选。

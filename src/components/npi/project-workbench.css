@@ -236,6 +236,18 @@
   margin: 0;
   padding: 8px 14px;
 }
+.npi-delivery-selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 14px;
+  background: #eef5ff;
+  font-size: 12px;
+}
+.npi-delivery-selection > span {
+  margin-right: auto;
+}
 .npi-delivery-grid {
   max-height: 64dvh;
   overflow: auto;
@@ -267,25 +279,49 @@
   background: #f2f5fa;
   font-size: 11px;
 }
-.npi-delivery-dense th:first-child,
-.npi-delivery-dense td:first-child {
+.npi-delivery-dense .npi-delivery-name-col {
   position: sticky;
   left: 0;
   width: 220px;
   max-width: 220px;
   z-index: 1;
 }
-.npi-delivery-dense th:first-child {
+.npi-delivery-dense th.npi-delivery-name-col {
   z-index: 3;
 }
-.npi-delivery-dense th:nth-child(2) {
+.npi-delivery-dense .npi-delivery-code-col {
   width: 120px;
 }
-.npi-delivery-dense th:nth-child(3) {
+.npi-delivery-dense .npi-delivery-quantity-col {
   width: 70px;
 }
-.npi-delivery-dense th:nth-child(8) {
+.npi-delivery-dense .npi-delivery-status-col {
   width: 78px;
+}
+.npi-delivery-selectable .npi-delivery-name-col {
+  left: 34px;
+}
+.npi-delivery-dense .npi-delivery-select-col {
+  position: sticky;
+  left: 0;
+  width: 34px;
+  max-width: 34px;
+  text-align: center;
+  z-index: 1;
+}
+.npi-delivery-dense th.npi-delivery-select-col {
+  z-index: 3;
+}
+.npi-delivery-select-col input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  vertical-align: middle;
+  accent-color: #2563c7;
+  cursor: pointer;
+}
+.npi-delivery-select-col input:disabled {
+  cursor: default;
 }
 .npi-delivery-dense th:last-child {
   width: 80px;
@@ -305,6 +341,9 @@
 }
 .npi-delivery-dense tbody tr:hover td {
   background: #f1f6fe;
+}
+.npi-delivery-dense tbody tr.is-selected td {
+  background: #eaf2ff;
 }
 .npi-delivery-name {
   display: flex;
@@ -356,8 +395,7 @@
     display: table;
     min-width: 1000px;
   }
-  .npi-delivery-dense th:first-child,
-  .npi-delivery-dense td:first-child {
+  .npi-delivery-dense .npi-delivery-name-col {
     left: auto;
   }
   .npi-delivery-dense thead {
