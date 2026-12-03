@@ -1,6 +1,6 @@
 {
   "name": "hd-plm",
-  "version": "4.4.5",
+  "version": "4.4.6",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-or-later",
@@ -15,7 +15,7 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "setup": "tsx scripts/setup.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test tests/npi-unit.test.ts tests/npi-file-validation.test.ts tests/build-config.test.ts tests/workspace-location.test.ts tests/table-selection.test.ts tests/mobile-photo-unit.test.ts",
+    "test": "node --import tsx --test tests/npi-unit.test.ts tests/npi-file-validation.test.ts tests/build-config.test.ts tests/workspace-location.test.ts tests/table-selection.test.ts tests/mobile-photo-unit.test.ts tests/material-search.test.ts",
     "test:http": "node --import tsx tests/npi-http.test.ts",
     "test:auth": "node --import tsx --test tests/auth.test.ts",
     "test:browser": "node --import tsx --test tests/delivery-browser.test.ts",
@@ -43,7 +43,8 @@
     "test:guides": "node --import tsx --test tests/guides.test.ts",
     "test:manufacturing-owner": "node --import tsx --test tests/manufacturing-owner.test.ts",
     "test:quality": "node --import tsx --test tests/quality.test.ts tests/quality-browser.test.ts",
-    "test:delivery-selection": "node --import tsx --test tests/delivery-selection.test.ts"
+    "test:delivery-selection": "node --import tsx --test tests/delivery-selection.test.ts",
+    "test:date-search": "node --import tsx --test tests/date-search-browser.test.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.19.14",

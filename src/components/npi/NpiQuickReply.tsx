@@ -1,3 +1,7 @@
+import {
+  matchesMaterialSearch,
+  materialDateSearchHint,
+} from '../../lib/npi/material-search'
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { trackingMaterialCode } from '../../lib/npi/tracking-reference'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -127,19 +131,20 @@ export function NpiQuickReply({
         .filter(
           (r) =>
             (!project || r.programId === project) &&
-            [
-              r.projectCode,
-              r.motorModel,
-              r.projectName,
-              r.name,
-              r.specification,
-              trackingMaterialCode(r),
-              r.ownerName,
-              r.supplier,
-            ]
-              .join(' ')
-              .toLowerCase()
-              .includes(query.trim().toLowerCase()) &&
+            matchesMaterialSearch(
+              query,
+              [
+                r.projectCode,
+                r.motorModel,
+                r.projectName,
+                r.name,
+                r.specification,
+                trackingMaterialCode(r),
+                r.ownerName,
+                r.supplier,
+              ],
+              r,
+            ) &&
             (filter === 'all' ||
               (filter === 'drafts'
                 ? !!drafts[r.id]
@@ -543,7 +548,9 @@ export function NpiQuickReply({
                 <Search size={16} />
                 <input
                   aria-label="搜索快速回复部件"
-                  placeholder="搜索编码 / 名称 / 型号 / 供应商"
+                  placeholder="搜索编码 / 名称 / 型号 / 供应商 / 日期"
+                  title={materialDateSearchHint}
+                  aria-description={materialDateSearchHint}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   maxLength={200}

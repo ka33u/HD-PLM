@@ -1,4 +1,8 @@
 import {
+  matchesMaterialSearch,
+  materialDateSearchHint,
+} from '../../lib/npi/material-search'
+import {
   NpiQualityWorkbench,
   NpiQualityPanel,
   NpiQualityNotice,
@@ -327,9 +331,11 @@ export function NpiWorkspace() {
         }
         const t = trackingByBom.get(r.id)
         return (
-          `${r.materialCode} ${r.materialName} ${r.specification}`
-            .toLowerCase()
-            .includes(search.trim().toLowerCase()) &&
+          matchesMaterialSearch(
+            search,
+            [r.materialCode, r.materialName, r.specification],
+            t,
+          ) &&
           (effectiveBomMode === 'all' ||
             (effectiveBomMode === 'first' && r.level === 1) ||
             (effectiveBomMode === 'tracking' && t?.trackingEnabled) ||
@@ -2521,7 +2527,9 @@ export function NpiWorkspace() {
                           className="npi-bom-search"
                           aria-label="搜索BOM"
                           type="search"
-                          placeholder="编码 / 名称 / 规格"
+                          placeholder="编码 / 名称 / 规格 / 日期"
+                          title={materialDateSearchHint}
+                          aria-description={materialDateSearchHint}
                           value={search}
                           onChange={(e) => setSearch(e.target.value)}
                         />

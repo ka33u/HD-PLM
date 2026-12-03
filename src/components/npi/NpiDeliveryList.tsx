@@ -1,3 +1,7 @@
+import {
+  matchesMaterialSearch,
+  materialDateSearchHint,
+} from '../../lib/npi/material-search'
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { trackingMaterialCode } from '../../lib/npi/tracking-reference'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
@@ -71,17 +75,18 @@ export function NpiDeliveryList({
               (status === 'unfinished'
                 ? !i.actualCompleteDate
                 : i.status === status)) &&
-            [
-              i.name,
-              trackingMaterialCode(i),
-              i.specification,
-              i.ownerName,
-              i.projectCode,
-              i.motorModel,
-            ]
-              .join(' ')
-              .toLowerCase()
-              .includes(query.trim().toLowerCase()),
+            matchesMaterialSearch(
+              query,
+              [
+                i.name,
+                trackingMaterialCode(i),
+                i.specification,
+                i.ownerName,
+                i.projectCode,
+                i.motorModel,
+              ],
+              i,
+            ),
         )
         .sort(
           (a, b) =>
@@ -188,7 +193,9 @@ export function NpiDeliveryList({
         <input
           type="search"
           aria-label="搜索交付任务"
-          placeholder="编码 / 名称 / 规格 / 责任人"
+          placeholder="编码 / 名称 / 规格 / 责任人 / 日期"
+          title={materialDateSearchHint}
+          aria-description={materialDateSearchHint}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />

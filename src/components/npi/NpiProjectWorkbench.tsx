@@ -1,3 +1,7 @@
+import {
+  matchesMaterialSearch,
+  materialDateSearchHint,
+} from '../../lib/npi/material-search'
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Search, Zap } from 'lucide-react'
@@ -146,10 +150,11 @@ export function NpiProjectWorkbench({
       )
         continue
       if (
-        ![r.materialCode, r.materialName, r.specification, t?.ownerName]
-          .join(' ')
-          .toLowerCase()
-          .includes(query.trim().toLowerCase())
+        !matchesMaterialSearch(
+          query,
+          [r.materialCode, r.materialName, r.specification, t?.ownerName],
+          t,
+        )
       )
         continue
       matching.add(r.id)
@@ -401,7 +406,9 @@ export function NpiProjectWorkbench({
             <input
               type="search"
               aria-label="搜索项目BOM"
-              placeholder="编码 / 名称 / 规格 / 责任人"
+              placeholder="编码 / 名称 / 规格 / 责任人 / 日期"
+              title={materialDateSearchHint}
+              aria-description={materialDateSearchHint}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value)
