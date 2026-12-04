@@ -5,12 +5,37 @@ import { mkdirSync, openSync, closeSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium, expect } from '@playwright/test'
-import type { Page } from '@playwright/test'
+import ExcelJS from 'exceljs'
 import { deliveryFixture } from './helpers/delivery-fixture'
 
 const f = await deliveryFixture('hd_date_search')
 const id = await f.project()
-let detail = await f.importBom(id, 105)
+const workbook = new ExcelJS.Workbook()
+await workbook.xlsx.load(Buffer.from(await f.workbook(105)))
+workbook.worksheets[0]!.getCell('E105').value = '规格含2026-12-03和12/3'
+workbook.worksheets[0]!.getCell('A110').value = '++' // PART-104 belongs to PART-103.
+const form = new FormData()
+form.set(
+  'file',
+  new File(
+    [new Uint8Array(await workbook.xlsx.writeBuffer())],
+    'date-search.xlsx',
+  ),
+)
+const preview = await f.call(
+  'technical',
+  `/projects/${id}/bom/import-preview`,
+  'POST',
+  form,
+)
+await f.call(
+  'technical',
+  `/projects/${id}/bom/import`,
+  'POST',
+  { previewToken: preview.previewToken },
+  201,
+)
+let detail = await f.detail(id)
 const part = (code: string) =>
   detail.items.find((item: any) => item.bomReference?.materialCode === code)
 async function promise(code: string, date: string, role = 'manufacturing') {
@@ -24,6 +49,23 @@ async function promise(code: string, date: string, role = 'manufacturing') {
 }
 await promise('PART-104', '2026-12-03')
 await promise('PART-103', '2026-12-30')
+await f.call('technical', `/tracking/${part('PART-103').id}/plan`, 'PATCH', {
+  expectedVersion: part('PART-103').version,
+  requiredDate: '2026-12-03',
+  reason: '同一天命中不同日期字段验证',
+})
+detail = await f.detail(id)
+await promise('PART-98', '2026-12-30')
+await f.call(
+  'manufacturing',
+  `/tracking/${part('PART-98').id}/complete`,
+  'POST',
+  {
+    expectedVersion: part('PART-98').version,
+    actualCompleteDate: '2026-12-03',
+  },
+)
+detail = await f.detail(id)
 await promise('PART-102', '2026-12-01')
 await promise('PART-102', '2026-12-09')
 await f.call(
@@ -93,20 +135,47 @@ try {
     await expect(rows).toHaveCount(2)
     await expect(rows).toContainText(['PART-100', 'PART-104'])
     await search.fill('12/30')
-    await expect(rows).toHaveCount(1)
-    await expect(rows).toContainText(['PART-103'])
+    await expect(rows).toHaveCount(2)
+    await expect(rows).toContainText(['PART-98', 'PART-103'])
     await search.fill('2026-12')
-    await expect(rows).toHaveCount(4)
+    await expect(rows).toHaveCount(5)
     await search.fill('12/1')
     await expect(rows).toHaveCount(0) // Historical first commitment is not the current forecast.
     await search.fill('2026-11-19')
+    await expect(rows).toHaveCount(0)
+    await p
+      .getByLabel('BOM日期字段', { exact: true })
+      .selectOption('actualCompleteDate')
+    await expect(p.locator('.npi-bom-table thead th').nth(6)).toContainText(
+      '实际完成',
+    )
     await expect(rows).toHaveCount(1)
+    await expect(rows.locator('td').nth(6)).toHaveText('2026-11-19')
     await expect(rows).toContainText(['PART-101'])
     await search.fill('11/20')
+    await p
+      .getByLabel('BOM日期字段', { exact: true })
+      .selectOption('requiredDate')
+    await expect(p.locator('.npi-bom-table thead th').nth(6)).toContainText(
+      '要求日期',
+    )
     await expect(rows).toHaveCount(100) // Required date, with pagination retained.
     await search.fill('part-104')
     await expect(rows).toHaveCount(1)
     await search.fill('2026-12-03')
+    const field = p.getByLabel('BOM日期字段', { exact: true })
+    await expect(rows).toHaveCount(1)
+    await expect(rows).toContainText(['PART-103'])
+    await expect(rows.locator('td').nth(6)).toHaveText('2026-12-03')
+    await field.selectOption('actualCompleteDate')
+    await expect(rows).toHaveCount(1)
+    await expect(rows).toContainText(['PART-98'])
+    await field.selectOption('text')
+    await expect(rows).toHaveCount(1)
+    await expect(rows).toContainText(['PART-99'])
+    await field.selectOption('currentCommittedDate')
+    await expect(rows).toHaveCount(2)
+    await expect(rows).toContainText(['PART-100', 'PART-104'])
     await p.screenshot({ path: 'runtime/test-evidence/date-search-bom.png' })
     await p.context().close()
   })
@@ -115,10 +184,18 @@ try {
     await p.goto(`${root}/npi?view=manufacturing&project=${id}&tab=bom`)
     const search = p.getByLabel('搜索项目BOM', { exact: true })
     const rows = p.locator('[data-bom-row]')
+    await p
+      .getByLabel('项目BOM分页', { exact: true })
+      .getByRole('button', { name: '下一页', exact: true })
+      .click()
+    await p.getByRole('button', { name: '收起零部件103', exact: true }).click()
     await search.fill('12/3')
     await expect(rows).toHaveCount(1)
     await expect(rows).toContainText(['PART-104'])
     await search.fill('11/19')
+    await p
+      .getByLabel('项目BOM日期字段', { exact: true })
+      .selectOption('actualCompleteDate')
     await p
       .getByLabel('项目BOM任务状态', { exact: true })
       .selectOption('unfinished')
@@ -128,6 +205,12 @@ try {
       .selectOption('completed')
     await expect(rows).toHaveCount(1)
     await expect(rows).toContainText(['PART-101'])
+    await expect(rows.locator('td').nth(6)).toHaveText('2026-11-19')
+    assert(
+      await p.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    )
     await p.screenshot({ path: 'runtime/test-evidence/date-search-mobile.png' })
     await p.context().close()
     const buyer = await page('buyerPeer')
@@ -153,12 +236,18 @@ try {
     await search.fill('11/19')
     await expect(rows).toHaveCount(0)
     await p
+      .getByLabel('交付任务日期字段', { exact: true })
+      .selectOption('actualCompleteDate')
+    await p
       .getByLabel('交付任务状态', { exact: true })
       .selectOption('completed')
     await expect(rows).toHaveCount(1)
     await expect(rows).toContainText(['PART-101'])
     await p.getByLabel('交付任务状态', { exact: true }).selectOption('all')
     await search.fill('11/28')
+    await p
+      .getByLabel('交付任务日期字段', { exact: true })
+      .selectOption('requiredDate')
     await expect(rows).toHaveCount(1)
     await expect(rows).toContainText(['整机完成'])
     await p.context().close()
@@ -183,6 +272,27 @@ try {
     await expect(
       dialog.getByLabel('选择 PART-103 109', { exact: true }),
     ).toHaveCount(0)
+    await dialog
+      .getByLabel('快速回复日期字段', { exact: true })
+      .selectOption('requiredDate')
+    await expect(
+      dialog.getByLabel('选择 PART-103 109', { exact: true }),
+    ).toBeVisible()
+    await expect(
+      dialog.getByLabel('选择 PART-104 110', { exact: true }),
+    ).toHaveCount(0)
+    await dialog
+      .getByLabel('快速回复日期字段', { exact: true })
+      .selectOption('text')
+    await expect(
+      dialog.getByLabel('选择 PART-99 105', { exact: true }),
+    ).toBeVisible()
+    await expect(
+      dialog.getByLabel('选择 PART-103 109', { exact: true }),
+    ).toHaveCount(0)
+    await dialog
+      .getByLabel('快速回复日期字段', { exact: true })
+      .selectOption('currentCommittedDate')
     await search.fill('2026-12')
     await expect(
       dialog.getByLabel('选择 PART-103 109', { exact: true }),

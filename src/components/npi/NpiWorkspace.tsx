@@ -1,5 +1,8 @@
+import { NpiDateSearchField } from './NpiDateSearchField'
+import type { MaterialDateField } from '../../lib/npi/material-search'
 import {
   matchesMaterialSearch,
+  isMaterialDateQuery,
   materialDateSearchHint,
 } from '../../lib/npi/material-search'
 import {
@@ -199,6 +202,9 @@ const locationModule = (): ModuleId | null =>
   readWorkspaceLocation(window.location).view
 
 export function NpiWorkspace() {
+  const [dateField, setDateField] = useState<MaterialDateField>(
+    'currentCommittedDate',
+  )
   const compactBom = useSyncExternalStore(
     subscribeCompactBom,
     compactBomSnapshot,
@@ -319,6 +325,7 @@ export function NpiWorkspace() {
         ? 'abnormal'
         : 'all'
       : bomMode
+  const dateSearchActive = isMaterialDateQuery(search) && dateField !== 'text'
   const visibleBom = useMemo(
     () =>
       bom.filter((r) => {
@@ -335,6 +342,7 @@ export function NpiWorkspace() {
             search,
             [r.materialCode, r.materialName, r.specification],
             t,
+            dateField,
           ) &&
           (effectiveBomMode === 'all' ||
             (effectiveBomMode === 'first' && r.level === 1) ||
@@ -350,7 +358,15 @@ export function NpiWorkspace() {
               ['pending_reply', 'risk', 'overdue'].includes(t.status)))
         )
       }),
-    [bom, search, collapsed, bomMap, effectiveBomMode, trackingByBom],
+    [
+      bom,
+      search,
+      dateField,
+      collapsed,
+      bomMap,
+      effectiveBomMode,
+      trackingByBom,
+    ],
   )
   const bomPageStart = useRef<HTMLDivElement>(null)
   const previewPageStart = useRef<HTMLDivElement>(null)
@@ -2533,6 +2549,12 @@ export function NpiWorkspace() {
                           value={search}
                           onChange={(e) => setSearch(e.target.value)}
                         />
+                        <NpiDateSearchField
+                          query={search}
+                          value={dateField}
+                          onChange={setDateField}
+                          label="BOM日期字段"
+                        />
                         {meta &&
                           project.currentNpiStage !== 'completed' &&
                           bomVersion === project.activeBomImportId &&
@@ -2672,7 +2694,12 @@ export function NpiWorkspace() {
                         <NpiBomTable
                           rows={bomPage.items}
                           tasks={trackingByBom}
-                          parents={parentIds}
+                          dateField={
+                            dateSearchActive
+                              ? dateField
+                              : 'currentCommittedDate'
+                          }
+                          parents={dateSearchActive ? new Set() : parentIds}
                           collapsed={collapsed}
                           onToggle={(id) =>
                             setCollapsed((previous) => {

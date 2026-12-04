@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useRef } from 'react'
+import { materialDateLabels } from '../../lib/npi/material-search'
+import type { MaterialDateField } from '../../lib/npi/material-search'
 import { selectRange } from './table-selection'
 import { bomColumns, useBomColumns } from './use-bom-columns'
 import type { BomRow } from '../../lib/npi/bom'
@@ -26,7 +28,9 @@ export function NpiBomTable({
   canReply,
   selectionLabel = '选择本页可分配任务',
   missingTaskLabel = '待复核',
+  dateField = 'currentCommittedDate',
 }: {
+  dateField?: Exclude<MaterialDateField, 'text'>
   selectionLabel?: string
   missingTaskLabel?: string
   rows: BomRow[]
@@ -97,7 +101,9 @@ export function NpiBomTable({
           </th>
           {bomColumns.map((column, i) => (
             <th key={column.key} scope="col">
-              {column.label}
+              {column.key === 'date'
+                ? materialDateLabels[dateField]
+                : column.label}
               <span
                 className={`npi-bom-resizer${columns.resizing === column.key ? ' is-active' : ''}`}
                 {...columns.handle(column, columns.widths[i]!)}
@@ -177,9 +183,9 @@ export function NpiBomTable({
                 {t?.ownerName || missingTaskLabel}
               </td>
               <td
-                title={`要求 ${t?.requiredDate || '—'}；首次 ${t?.firstCommittedDate || '未回复'}；实际 ${t?.actualCompleteDate || '未完成'}`}
+                title={`要求 ${t?.requiredDate || '—'}；预计 ${t?.currentCommittedDate || '未回复'}；首次 ${t?.firstCommittedDate || '未回复'}；实际 ${t?.actualCompleteDate || '未完成'}`}
               >
-                {t?.currentCommittedDate || '—'}
+                {t?.[dateField] || '—'}
               </td>
               <td>
                 <span

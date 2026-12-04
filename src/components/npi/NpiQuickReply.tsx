@@ -1,5 +1,9 @@
+import { NpiDateSearchField } from './NpiDateSearchField'
+import type { MaterialDateField } from '../../lib/npi/material-search'
 import {
   matchesMaterialSearch,
+  isMaterialDateQuery,
+  materialDateLabels,
   materialDateSearchHint,
 } from '../../lib/npi/material-search'
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -69,6 +73,9 @@ export function NpiQuickReply({
   onClose: () => void
   onSaved: () => Promise<void>
 }) {
+  const [dateField, setDateField] = useState<MaterialDateField>(
+    'currentCommittedDate',
+  )
   const [data, setData] = useState<QuickReplyItems | null>(null),
     [loading, setLoading] = useState(true)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({}),
@@ -144,6 +151,7 @@ export function NpiQuickReply({
                 r.supplier,
               ],
               r,
+              dateField,
             ) &&
             (filter === 'all' ||
               (filter === 'drafts'
@@ -155,8 +163,19 @@ export function NpiQuickReply({
                     : r.bomReference?.current === false)),
         )
         .sort(compareItems),
-    [rows, project, query, filter, filter === 'drafts' ? drafts : null],
+    [
+      rows,
+      project,
+      query,
+      dateField,
+      filter,
+      filter === 'drafts' ? drafts : null,
+    ],
   )
+  const searchDateColumn =
+    isMaterialDateQuery(query) && dateField !== 'text'
+      ? dateField
+      : 'requiredDate'
   const page = usePagination(visible, pageSize, list)
   const projects = [
     ...new Map(
@@ -209,7 +228,7 @@ export function NpiQuickReply({
   }, [load])
   useEffect(() => {
     setSelected(new Set())
-  }, [query, project, filter])
+  }, [query, project, filter, dateField])
   useEffect(() => {
     const id = nextFocus.current
     if (!id || busy) return
@@ -556,6 +575,13 @@ export function NpiQuickReply({
                   maxLength={200}
                 />
               </label>
+              <NpiDateSearchField
+                query={query}
+                value={dateField}
+                onChange={setDateField}
+                label="快速回复日期字段"
+                includeActual={false}
+              />
               {!projectId && (
                 <select
                   aria-label="快速回复项目"
@@ -761,7 +787,7 @@ export function NpiQuickReply({
                       <th>选择</th>
                       <th>部件 / 编码</th>
                       <th>{projectId ? '负责人' : '项目 / 负责人'}</th>
-                      <th>要求日期</th>
+                      <th>{materialDateLabels[searchDateColumn]}</th>
                       <th>
                         {mode === 'promise' ? '本次预计日期' : '本次实际日期'}
                       </th>
@@ -851,10 +877,10 @@ export function NpiQuickReply({
                               : `${row.projectCode} · ${row.ownerName}`}
                           </td>
                           <td
-                            data-label="要求日期"
+                            data-label={materialDateLabels[searchDateColumn]}
                             title={`当前 ${row.currentCommittedDate || '待回复'}；首次 ${row.firstCommittedDate || '待回复'}`}
                           >
-                            {row.requiredDate}
+                            {row[searchDateColumn] || '—'}
                           </td>
                           <td
                             data-label={

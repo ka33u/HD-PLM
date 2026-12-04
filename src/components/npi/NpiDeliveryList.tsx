@@ -1,3 +1,5 @@
+import { NpiDateSearchField } from './NpiDateSearchField'
+import type { MaterialDateField } from '../../lib/npi/material-search'
 import {
   matchesMaterialSearch,
   materialDateSearchHint,
@@ -43,6 +45,9 @@ export function NpiDeliveryList({
   canReply: (item: NpiTracking) => boolean
   title?: string
 }) {
+  const [dateField, setDateField] = useState<MaterialDateField>(
+    'currentCommittedDate',
+  )
   const [kind, setKind] = useState('all'),
     [status, setStatus] = useState('unfinished'),
     [query, setQuery] = useState('')
@@ -86,6 +91,7 @@ export function NpiDeliveryList({
                 i.motorModel,
               ],
               i,
+              dateField,
             ),
         )
         .sort(
@@ -95,7 +101,7 @@ export function NpiDeliveryList({
             a.requiredDate.localeCompare(b.requiredDate) ||
             a.name.localeCompare(b.name),
         ),
-    [active, kind, status, query],
+    [active, kind, status, query, dateField],
   )
   const page = usePagination(filtered, 50, start)
   const eligible = new Map(
@@ -198,6 +204,12 @@ export function NpiDeliveryList({
           aria-description={materialDateSearchHint}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+        />
+        <NpiDateSearchField
+          query={query}
+          value={dateField}
+          onChange={setDateField}
+          label="交付任务日期字段"
         />
         <select
           aria-label="交付任务状态"

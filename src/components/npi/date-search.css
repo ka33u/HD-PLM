@@ -1,0 +1,10 @@
+.npi-date-search-field {
+  min-height: 30px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid #dce4ef;
+  border-radius: 6px;
+  background: #fff;
+  color: #244f86;
+  font: inherit;
+}

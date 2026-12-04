@@ -1,5 +1,8 @@
+import { NpiDateSearchField } from './NpiDateSearchField'
+import type { MaterialDateField } from '../../lib/npi/material-search'
 import {
   matchesMaterialSearch,
+  isMaterialDateQuery,
   materialDateSearchHint,
 } from '../../lib/npi/material-search'
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -57,6 +60,9 @@ export function NpiProjectWorkbench({
   canReply: (item: NpiTracking) => boolean
   renderTable: DeliveryTableRenderer
 }) {
+  const [dateField, setDateField] = useState<MaterialDateField>(
+    'currentCommittedDate',
+  )
   const [data, setData] = useState<ProjectWorkbench | null>(null),
     [loading, setLoading] = useState(true),
     [error, setError] = useState('')
@@ -133,6 +139,7 @@ export function NpiProjectWorkbench({
     meta.actor.role === 'admin' ||
     i.ownerId === meta.actor.id ||
     !!meta.actor.collaboratorIds?.includes(i.ownerId)
+  const dateSearchActive = isMaterialDateQuery(query) && dateField !== 'text'
   const filtered = useMemo(() => {
     const rows = data?.rows || [],
       byId = new Map(rows.map((r) => [r.id, r])),
@@ -154,11 +161,13 @@ export function NpiProjectWorkbench({
           query,
           [r.materialCode, r.materialName, r.specification, t?.ownerName],
           t,
+          dateField,
         )
       )
         continue
       matching.add(r.id)
       keep.add(r.id)
+      if (dateSearchActive) continue
       let parent = r.parentId
       while (parent && !keep.has(parent)) {
         keep.add(parent)
@@ -169,6 +178,7 @@ export function NpiProjectWorkbench({
       matching,
       rows: rows.filter((r) => {
         if (!keep.has(r.id)) return false
+        if (dateSearchActive) return true
         let parent = r.parentId
         while (parent) {
           if (collapsed.has(parent)) return false
@@ -177,7 +187,17 @@ export function NpiProjectWorkbench({
         return true
       }),
     }
-  }, [data, tasks, query, status, mine, collapsed, meta.actor])
+  }, [
+    data,
+    tasks,
+    query,
+    dateField,
+    dateSearchActive,
+    status,
+    mine,
+    collapsed,
+    meta.actor,
+  ])
   const bomPage = usePagination(filtered.rows, 100, start)
   const parents = useMemo(
     () => new Set((data?.rows || []).map((r) => r.parentId)),
@@ -415,6 +435,15 @@ export function NpiProjectWorkbench({
                 setSelected([])
               }}
             />
+            <NpiDateSearchField
+              query={query}
+              value={dateField}
+              onChange={(value) => {
+                setDateField(value)
+                setSelected([])
+              }}
+              label="项目BOM日期字段"
+            />
             <select
               aria-label="项目BOM任务状态"
               value={status}
@@ -460,16 +489,19 @@ export function NpiProjectWorkbench({
             )}
           </div>
           <div className="npi-workbench-hint">
-            {project.scoped
-              ? '显示本人 / 本部门负责的 BOM 及上级结构。'
-              : 'BOM 保留结构，按责任范围回复。'}
+            {dateSearchActive
+              ? '日期搜索仅显示匹配零件；清空搜索可查看上级结构。'
+              : project.scoped
+                ? '显示本人 / 本部门负责的 BOM 及上级结构。'
+                : 'BOM 保留结构，按责任范围回复。'}
             Shift 连选 · 批量统一日期或粘贴日期列 · 点击名称查看详情、完成与附件
           </div>
           <div ref={start} className="npi-table-scroll npi-bom-grid">
             <NpiBomTable
               rows={bomPage.items}
               tasks={tasks}
-              parents={parents}
+              dateField={dateSearchActive ? dateField : 'currentCommittedDate'}
+              parents={dateSearchActive ? new Set() : parents}
               collapsed={collapsed}
               onToggle={(id) =>
                 setCollapsed((old) => {
