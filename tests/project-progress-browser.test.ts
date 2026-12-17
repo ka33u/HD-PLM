@@ -272,6 +272,32 @@ try {
     await p.goto(root + '/npi?view=dashboard')
     await expect(p.locator('.pm-kpis')).toBeVisible()
     await p.screenshot({ path: 'runtime/test-evidence/phone-board.png' })
+    for (const width of [320, 390, 1024, 1280]) {
+      await p.setViewportSize({ width, height: width >= 1024 ? 768 : 844 })
+      await expect(p.locator('.pm-totals>span')).toHaveCount(5)
+      assert.ok(
+        await p
+          .locator('.pm-totals>span')
+          .evaluateAll((nodes) =>
+            nodes.every(
+              (n) =>
+                n.clientHeight <=
+                Math.ceil(parseFloat(getComputedStyle(n).lineHeight)),
+            ),
+          ),
+        'wrapped statistic at width ' + width,
+      )
+      assert.ok(
+        await p.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        'page overflow at ' + width,
+      )
+      if (width === 320 || width === 1024)
+        await p.screenshot({
+          path: 'runtime/test-evidence/board-' + width + '.png',
+        })
+    }
     await p.context().close()
   })
   assert.deepEqual(errors, [])

@@ -120,6 +120,9 @@
   letter-spacing: -0.5px;
 }
 .pm-kpis small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 11px;
   text-align: right;
   color: #64748b;
@@ -707,6 +710,14 @@
 .pm-stages button[aria-pressed='true'] strong {
   margin-left: auto;
 }
+.pm-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+}
+.pm-totals > span {
+  white-space: nowrap;
+}
 .pm-totals b {
   color: #234f78;
 }
@@ -731,6 +742,7 @@
     justify-content: flex-end;
   }
   .pm-panel .pm-totals {
+    gap: 3px 9px;
     font-size: 11px;
   }
 }

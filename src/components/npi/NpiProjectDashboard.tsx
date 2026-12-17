@@ -22,7 +22,6 @@ import {
 import {
   dashboardMetrics,
   isExceptional,
-  projectCompletion,
   scopeDashboardProjects,
 } from '../../lib/npi/project-dashboard'
 import { NpiActivity } from './NpiActivity'
@@ -163,8 +162,8 @@ export function NpiProjectDashboard({
             <Icon size={17} aria-hidden="true" />
             <strong>{values[key]}</strong>
             {key === 'completed' && (
-              <small>
-                {metrics.onTime}/{metrics.completed} 个
+              <small title="按期完成数 / 已结项数">
+                {metrics.onTime}/{metrics.completed}
               </small>
             )}
           </button>
@@ -173,22 +172,32 @@ export function NpiProjectDashboard({
       <section className="npi-panel pm-panel" aria-label="项目进度列表">
         <div className="pm-head">
           <h2>新品进度概览</h2>
-          <span role="status">
-            {filter === 'all' ? '在研' : '共'} {selected.length} 个项目 · 异常{' '}
-            {selected.filter((r) => isExceptional(r.p)).length} 个
-            {filter !== 'completed' && (
-              <span className="pm-totals">
-                {' '}
-                · 7 天内到期 <b>{soon}</b> · 样机超期{' '}
-                <b className={late ? 'pm-danger' : ''}>{late}</b> · 未结问题{' '}
-                <b>{issues}</b>
+          <span role="status" className="pm-totals">
+            <span>
+              {filter === 'all' ? '在研' : '共'} <b>{selected.length}</b> 个项目
+            </span>
+            {filter === 'completed' ? (
+              <span>
+                按期 <b>{selected.filter((r) => r.completion.onTime).length}</b>{' '}
+                个
               </span>
+            ) : (
+              <>
+                <span>
+                  异常{' '}
+                  <b>{selected.filter((r) => isExceptional(r.p)).length}</b>
+                </span>
+                <span>
+                  7 天内到期 <b>{soon}</b>
+                </span>
+                <span>
+                  样机超期 <b className={late ? 'pm-danger' : ''}>{late}</b>
+                </span>
+                <span>
+                  未结问题 <b>{issues}</b>
+                </span>
+              </>
             )}
-            {filter === 'completed'
-              ? ' · 按期 ' +
-                selected.filter((r) => projectCompletion(r.p).onTime).length +
-                ' 个'
-              : ''}
           </span>
           <ProjectExport rows={selected} day={day} scope={scope} />
         </div>

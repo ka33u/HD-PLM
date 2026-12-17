@@ -334,7 +334,7 @@ export function ProjectProgressTable({
                         问题 {p.openIssueCount}
                       </button>
                     ) : (
-                      <small>{note || '无未结问题'}</small>
+                      <small title={note}>{note || '无未结问题'}</small>
                     )}
                   </td>
                 </tr>
