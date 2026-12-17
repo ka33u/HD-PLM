@@ -29,7 +29,7 @@
 .npi-workbench-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 14px;
+  gap: 10px;
   margin-top: 6px;
 }
 .npi-workbench-card {
@@ -39,7 +39,7 @@
   background: #fff;
   border: 1px solid #dfe6ef;
   border-radius: 10px;
-  padding: 18px;
+  padding: 11px 14px;
   font: inherit;
   color: #243e61;
   cursor: pointer;
@@ -66,9 +66,9 @@
   color: #70829b;
 }
 .npi-workbench-card h2 {
-  font-size: 19px;
+  font-size: 17px;
   line-height: 1.4;
-  margin: 12px 0 5px;
+  margin: 4px 0 2px;
   overflow-wrap: anywhere;
 }
 .npi-workbench-card p {
@@ -86,17 +86,17 @@
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   border-block: 1px solid #edf1f6;
-  margin: 16px 0 12px;
-  padding: 12px 0;
+  margin: 7px 0;
+  padding: 5px 0;
   font-size: 11px;
   color: #6a7e97;
 }
 .npi-workbench-counts b {
   display: block;
-  font-size: 21px;
+  font-size: 16px;
   font-weight: 600;
   color: #294461;
-  margin-bottom: 4px;
+  margin-bottom: 1px;
 }
 .npi-workbench-counts .npi-warning-text b {
   color: #b97720;

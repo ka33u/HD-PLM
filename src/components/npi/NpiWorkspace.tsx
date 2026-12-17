@@ -95,6 +95,8 @@ import { NpiTrackingHistory } from './NpiTrackingHistory'
 import { NpiExternalMaterial } from './NpiExternalMaterial'
 import { NpiPagination, usePagination } from './NpiPagination'
 import { NpiProjectHistory } from './NpiProjectHistory'
+import { ProjectExport, useProjectFilters } from './NpiProjectProgress'
+import { summarizeProject } from '../../lib/npi/project-progress'
 import { NpiProjectDashboard } from './NpiProjectDashboard'
 import { NpiProjectChange } from './NpiProjectChange'
 import { NpiProjectInheritance } from './NpiProjectInheritance'
@@ -305,6 +307,18 @@ export function NpiWorkspace() {
     })
     return () => cancelAnimationFrame(frame)
   }, [focusedItemId, view, tab])
+  const boardFilters = useProjectFilters()
+  const directoryFilters = useProjectFilters(true)
+  const projectPeople = useMemo(
+    () => new Map((meta?.users || []).map((u) => [u.id, u.name || u.email])),
+    [meta?.users],
+  )
+  const projectDay = businessToday()
+  const projectSummary = useMemo(
+    () =>
+      project ? summarizeProject(project, projectPeople, projectDay) : null,
+    [project, projectPeople, projectDay],
+  )
   const bomMap = useMemo(() => new Map(bom.map((r) => [r.id, r])), [bom])
   const parentIds = useMemo(
     () => new Set(bom.map((r) => r.parentId).filter(Boolean)),
@@ -1621,7 +1635,7 @@ export function NpiWorkspace() {
           </button>
         </header>
         <div
-          className={`npi-content ${view === 'project' && tab === 'bom' ? 'npi-bom-layout' : ''} ${view === 'project' && tab === 'bom' && bomFocus ? 'npi-bom-focus' : ''}`}
+          className={`npi-content ${['dashboard', 'projects', 'reports'].includes(view) ? 'pm-content' : ''} ${view === 'project' && tab === 'bom' ? 'npi-bom-layout' : ''} ${view === 'project' && tab === 'bom' && bomFocus ? 'npi-bom-focus' : ''}`}
         >
           {error && (
             <div role="alert" className="npi-message error">
@@ -1702,11 +1716,15 @@ export function NpiWorkspace() {
           )}
           {meta && view === 'dashboard' && dashboard && (
             <NpiProjectDashboard
+              filters={boardFilters}
               key={view}
               dashboard={dashboard}
               actor={meta.actor}
               view={view}
-              onOpen={(id, itemId) => void openProject(id, itemId)}
+              people={projectPeople}
+              onOpen={(id, itemId, startTab) =>
+                void openProject(id, itemId, startTab)
+              }
               onCreate={showCreate}
             />
           )}
@@ -1724,9 +1742,11 @@ export function NpiWorkspace() {
             )}
           {meta && dashboard && (view === 'projects' || view === 'bom') && (
             <NpiProjectLibrary
+              filters={directoryFilters}
               key={view}
               dashboard={dashboard}
               mode={view}
+              people={projectPeople}
               onOpen={(id, nextTab, itemId) =>
                 void openProject(id, itemId, nextTab)
               }
@@ -1782,6 +1802,7 @@ export function NpiWorkspace() {
             )}
           {meta && dashboard && view === 'reports' && (
             <NpiReports
+              people={projectPeople}
               dashboard={dashboard}
               onOpen={(id, nextTab, itemId) =>
                 void openProject(id, itemId, nextTab)
@@ -1825,6 +1846,14 @@ export function NpiWorkspace() {
                         </p>
                       )}
                   </div>
+                  {projectSummary && (
+                    <ProjectExport
+                      rows={[projectSummary]}
+                      single
+                      day={projectDay}
+                      scope={project.code}
+                    />
+                  )}
                 </div>
                 {(meta?.actor.role === 'admin' ||
                   (meta?.actor.role === 'technical' &&

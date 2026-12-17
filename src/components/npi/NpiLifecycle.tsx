@@ -274,6 +274,7 @@ export function NpiLifecycle({
         {stages.map((s, i) => (
           <li
             key={s}
+            data-stage={s}
             className={
               s === project.currentNpiStage
                 ? 'current'

@@ -15,6 +15,8 @@ import type {
   DeliveryTableRenderer,
 } from './NpiDeliveryList'
 import { NpiPagination, usePagination } from './NpiPagination'
+import { ProjectStage, DeliveryMeter } from './NpiProjectProgress'
+import { deliveryPercent } from '../../lib/npi/project-progress'
 import { stageLabels } from './navigation'
 import {
   Dialog,
@@ -269,7 +271,7 @@ export function NpiProjectWorkbench({
             >
               <div className="npi-workbench-card-top">
                 <span>{p.code}</span>
-                <span>{stageLabels[p.currentNpiStage]}</span>
+                <ProjectStage stage={p.currentNpiStage} />
               </div>
               <h2>{p.motorModel}</h2>
               <p>
@@ -279,6 +281,12 @@ export function NpiProjectWorkbench({
                   {p.orderQuantity ? `${p.orderQuantity} 台` : '台数未填写'}
                 </span>
               </p>
+              <DeliveryMeter
+                done={p.counts.completed}
+                total={p.counts.total}
+                percent={deliveryPercent(p.counts.completed, p.counts.total)}
+                warning={!!p.counts.risk}
+              />
               <div className="npi-workbench-counts">
                 <span>
                   <b>{p.counts.pending}</b>待回复

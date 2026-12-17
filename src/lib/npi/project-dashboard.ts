@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export type ProjectFilter =
-  'all' | 'pending_reply' | 'risk' | 'overdue' | 'month' | 'completed'
+  | 'directory'
+  | 'all'
+  | 'pending_reply'
+  | 'risk'
+  | 'overdue'
+  | 'month'
+  | 'completed'
 type DashboardProject = {
   id: string
   name: string
-  profile?: { motorType?: string }
+  profile?: { motorType?: string; motorCode?: string; customer?: string }
+  technicalOwnerId?: string
   motorModel: string
   code: string
   manufacturingOwnerId: string
@@ -17,7 +24,11 @@ type DashboardProject = {
     riskCount: number
     alerts: Array<{ code: string }>
   }
-  items: Array<{ trackingType: string; actualCompleteDate: string | null }>
+  items: Array<{
+    sourceType?: string
+    trackingType: string
+    actualCompleteDate: string | null
+  }>
 }
 export const isExceptional = (p: Pick<DashboardProject, 'riskStatus'>) =>
   ['overdue', 'risk', 'pending_reply'].includes(p.riskStatus)
@@ -28,6 +39,8 @@ export function projectMatchesFilter(
 ) {
   const active = p.currentNpiStage !== 'completed'
   switch (filter) {
+    case 'directory':
+      return true
     case 'all':
       return active
     case 'pending_reply':
@@ -67,6 +80,7 @@ export function selectDashboardProjects<T extends DashboardProject>(
     day: string
     search: string
     exceptionsOnly: boolean
+    people?: ReadonlyMap<string, string>
   },
 ) {
   const search = options.search.trim().toLowerCase()
@@ -76,7 +90,7 @@ export function selectDashboardProjects<T extends DashboardProject>(
       (p) =>
         projectMatchesFilter(p, options.filter, options.day) &&
         (!options.exceptionsOnly || isExceptional(p)) &&
-        `${p.name} ${p.profile?.motorType || ''} ${p.motorModel} ${p.code}`
+        `${p.name} ${p.profile?.motorType || ''} ${p.motorModel} ${p.code} ${p.profile?.motorCode || ''} ${p.profile?.customer || ''} ${options.people?.get(p.technicalOwnerId || '') || ''} ${options.people?.get(p.manufacturingOwnerId) || ''}`
           .toLowerCase()
           .includes(search),
     )
@@ -91,8 +105,10 @@ export function projectCompletion(
   p: Pick<DashboardProject, 'items' | 'prototypeRequiredDate'>,
 ) {
   const actualDate =
-    p.items.find((i) => i.trackingType === 'assembly')?.actualCompleteDate ||
-    null
+    (
+      p.items.find((i) => i.sourceType === 'WHOLE_MACHINE') ??
+      p.items.find((i) => i.trackingType === 'assembly' && !i.sourceType)
+    )?.actualCompleteDate || null
   return {
     actualDate,
     onTime: !!actualDate && actualDate <= p.prototypeRequiredDate,

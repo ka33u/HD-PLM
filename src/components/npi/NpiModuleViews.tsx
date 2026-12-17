@@ -10,10 +10,20 @@ import {
   matchesArrivalWindow,
 } from '../../lib/npi/procurement-arrival'
 import {
+  selectDashboardProjects,
   dashboardMetrics,
-  projectCompletion,
 } from '../../lib/npi/project-dashboard'
 import { NpiPagination, usePagination } from './NpiPagination'
+import {
+  ProgressFilters,
+  ProjectExport,
+  ProjectProgressTable,
+  useProjectRows,
+  focusLabels,
+} from './NpiProjectProgress'
+import type { ProjectFilters } from './NpiProjectProgress'
+import { summarizeProject } from '../../lib/npi/project-progress'
+import type { ProjectPeople } from '../../lib/npi/project-progress'
 import { NpiActivity } from './NpiActivity'
 import { NpiAssignedMaterials } from './NpiAssignedMaterials'
 import './preparation-board.css'
@@ -45,11 +55,88 @@ const identity = (p: Project) => (
 
 export function NpiProjectLibrary({
   dashboard,
+  filters,
   mode,
+  onOpen,
+  people,
+}: {
+  dashboard: NpiDashboard
+  filters: ProjectFilters
+  mode: 'projects' | 'bom'
+  onOpen: Open
+  people: ProjectPeople
+}) {
+  if (mode === 'bom')
+    return <BomLibrary dashboard={dashboard} onOpen={onOpen} />
+  return (
+    <ProjectDirectory
+      filters={filters}
+      dashboard={dashboard}
+      onOpen={onOpen}
+      people={people}
+    />
+  )
+}
+
+function ProjectDirectory({
+  dashboard,
+  filters,
+  people,
   onOpen,
 }: {
   dashboard: NpiDashboard
-  mode: 'projects' | 'bom'
+  filters: ProjectFilters
+  people: ProjectPeople
+  onOpen: Open
+}) {
+  const { search, stage, focus } = filters
+  const day = dashboard.todayActivity.day
+  const start = useRef<HTMLDivElement>(null)
+  const { rows, candidates } = useProjectRows(
+    dashboard.projects,
+    people,
+    day,
+    filters,
+  )
+  const pagination = usePagination(rows, 25, start)
+  const scope = [
+    '项目目录',
+    stageLabels[stage],
+    focus === 'any' ? '' : focusLabels[focus],
+    search.trim(),
+  ]
+    .filter(Boolean)
+    .join(' / ')
+  return (
+    <section className="npi-panel pm-panel" aria-label="新品项目目录">
+      <div className="pm-head">
+        <h2>项目目录</h2>
+        <span role="status">共 {rows.length} 个项目</span>
+        <ProjectExport rows={rows} day={day} scope={scope} />
+      </div>
+      <ProgressFilters filters={filters} candidates={candidates} />
+      <div ref={start}>
+        {rows.length ? (
+          <ProjectProgressTable
+            directory
+            rows={pagination.items}
+            label="项目目录"
+            onOpen={onOpen}
+          />
+        ) : (
+          <p className="npi-module-empty">没有匹配的项目，请调整搜索或筛选。</p>
+        )}
+      </div>
+      <NpiPagination label="项目目录分页" {...pagination} />
+    </section>
+  )
+}
+
+function BomLibrary({
+  dashboard,
+  onOpen,
+}: {
+  dashboard: NpiDashboard
   onOpen: Open
 }) {
   const [query, setQuery] = useState(''),
@@ -69,8 +156,7 @@ export function NpiProjectLibrary({
               p.motorModel,
             ) &&
             (stage === 'all' || p.currentNpiStage === stage) &&
-            (mode !== 'bom' ||
-              bomState === 'all' ||
+            (bomState === 'all' ||
               (bomState === 'missing'
                 ? !p.activeBomImportId
                 : bomState === 'review'
@@ -80,16 +166,13 @@ export function NpiProjectLibrary({
         .sort((a, b) =>
           a.code.localeCompare(b.code, 'zh-CN', { numeric: true }),
         ),
-    [dashboard, query, stage, bomState, mode],
+    [dashboard, query, stage, bomState],
   )
   const pagination = usePagination(rows, 25, start)
   return (
-    <section
-      className="npi-panel"
-      aria-label={mode === 'bom' ? '项目BOM管理' : '新品项目目录'}
-    >
+    <section className="npi-panel" aria-label="项目BOM管理">
       <div className="npi-panel-title">
-        <h2>{mode === 'bom' ? '项目BOM版本' : '项目目录'}</h2>
+        <h2>项目BOM版本</h2>
         <span>共 {rows.length} 个项目</span>
       </div>
       <div className="npi-module-filters">
@@ -119,21 +202,20 @@ export function NpiProjectLibrary({
             ))}
           </select>
         </label>
-        {mode === 'bom' && (
-          <label>
-            BOM状态
-            <select
-              aria-label="项目BOM状态"
-              value={bomState}
-              onChange={(e) => setBomState(e.target.value)}
-            >
-              <option value="all">全部</option>
-              <option value="missing">尚未导入</option>
-              <option value="imported">已有BOM</option>
-              <option value="review">换版待复核</option>
-            </select>
-          </label>
-        )}
+
+        <label>
+          BOM状态
+          <select
+            aria-label="项目BOM状态"
+            value={bomState}
+            onChange={(e) => setBomState(e.target.value)}
+          >
+            <option value="all">全部</option>
+            <option value="missing">尚未导入</option>
+            <option value="imported">已有BOM</option>
+            <option value="review">换版待复核</option>
+          </select>
+        </label>
       </div>
       <div ref={start} className="npi-table-scroll">
         <table className="npi-table npi-tracking-table">
@@ -141,18 +223,10 @@ export function NpiProjectLibrary({
             <tr>
               <th>新品项目</th>
               <th>阶段</th>
-              {mode === 'bom' ? (
-                <>
-                  <th>当前BOM</th>
-                  <th>版本与复核</th>
-                </>
-              ) : (
-                <>
-                  <th>样机要求</th>
-                  <th>要求齐套</th>
-                  <th>状态</th>
-                </>
-              )}
+
+              <th>当前BOM</th>
+              <th>版本与复核</th>
+
               <th>操作</th>
             </tr>
           </thead>
@@ -166,40 +240,30 @@ export function NpiProjectLibrary({
                     {identity(p)}
                   </td>
                   <td data-label="阶段">{stageLabels[p.currentNpiStage]}</td>
-                  {mode === 'bom' ? (
-                    <>
-                      <td data-label="当前BOM">
-                        {active
-                          ? `V${active.versionNo} · ${active.rowCount}项`
-                          : '尚未导入'}
-                        <small>{active?.sourceName}</small>
-                      </td>
-                      <td data-label="版本与复核">
-                        {p.imports.length} 个版本
-                        <small
-                          className={p.bomReviewCount ? 'npi-warning-text' : ''}
-                        >
-                          {p.bomReviewCount
-                            ? `${p.bomReviewCount}项旧跟踪待复核`
-                            : '无待复核项'}
-                        </small>
-                      </td>
-                    </>
-                  ) : (
-                    <>
-                      <td data-label="样机要求">{p.prototypeRequiredDate}</td>
-                      <td data-label="要求齐套">{p.requiredKitDate}</td>
-                      <td data-label="状态">{badge(p.riskStatus)}</td>
-                    </>
-                  )}
+
+                  <td data-label="当前BOM">
+                    {active
+                      ? `V${active.versionNo} · ${active.rowCount}项`
+                      : '尚未导入'}
+                    <small>{active?.sourceName}</small>
+                  </td>
+                  <td data-label="版本与复核">
+                    {p.imports.length} 个版本
+                    <small
+                      className={p.bomReviewCount ? 'npi-warning-text' : ''}
+                    >
+                      {p.bomReviewCount
+                        ? `${p.bomReviewCount}项旧跟踪待复核`
+                        : '无待复核项'}
+                    </small>
+                  </td>
+
                   <td data-label="操作">
                     <button
                       className="npi-project-link"
-                      onClick={() =>
-                        onOpen(p.id, mode === 'bom' ? 'bom' : 'overview')
-                      }
+                      onClick={() => onOpen(p.id, 'bom')}
                     >
-                      {mode === 'bom' ? '进入BOM' : '项目详情'} ↗
+                      进入BOM ↗
                     </button>
                   </td>
                 </tr>
@@ -211,10 +275,7 @@ export function NpiProjectLibrary({
           <p className="npi-module-empty">没有匹配的项目，请调整搜索或筛选。</p>
         )}
       </div>
-      <NpiPagination
-        label={mode === 'bom' ? 'BOM项目分页' : '项目目录分页'}
-        {...pagination}
-      />
+      <NpiPagination label="BOM项目分页" {...pagination} />
     </section>
   )
 }
@@ -393,27 +454,51 @@ export function NpiPreparationBoard({
 
 export function NpiReports({
   dashboard,
+  people,
   onOpen,
 }: {
   dashboard: NpiDashboard
+  people: ProjectPeople
   onOpen: Open
 }) {
   const [stage, setStage] = useState('all')
   const [query, setQuery] = useState('')
   const completeStart = useRef<HTMLDivElement>(null)
+  const day = dashboard.todayActivity.day
   const searched = useMemo(
     () =>
-      dashboard.projects.filter((p) =>
-        contains(query, p.name, p.profile?.motorType, p.code, p.motorModel),
-      ),
-    [dashboard, query],
+      selectDashboardProjects(dashboard.projects, {
+        filter: 'directory',
+        search: query,
+        day,
+        exceptionsOnly: false,
+        people,
+      }),
+    [dashboard.projects, query, people, day],
   )
   const projects = useMemo(
     () =>
       searched.filter((p) => stage === 'all' || p.currentNpiStage === stage),
     [searched, stage],
   )
-  const completedPage = usePagination(projects, 25, completeStart)
+  const rows = useMemo(
+    () => projects.map((p) => summarizeProject(p, people, day)),
+    [projects, people, day],
+  )
+  const soon = rows.filter(
+    (r) =>
+      !r.completion.actualDate &&
+      r.p.currentNpiStage !== 'completed' &&
+      r.days >= 0 &&
+      r.days < 7,
+  ).length
+  const late = rows.filter(
+    (r) =>
+      !r.completion.actualDate &&
+      r.p.currentNpiStage !== 'completed' &&
+      r.days < 0,
+  ).length
+  const completedPage = usePagination(rows, 25, completeStart)
   const metrics = dashboardMetrics(projects, dashboard.todayActivity.day)
   const ids = new Set(projects.map((p) => p.id))
   const scoped = {
@@ -434,10 +519,17 @@ export function NpiReports({
   }
   return (
     <div aria-label="新品报表" role="region">
-      <section className="npi-panel">
-        <div className="npi-panel-title">
+      <section className="npi-panel pm-panel pm-report">
+        <div className="pm-head">
           <h2>阶段与样机完成分析</h2>
-          <span>{dashboard.todayActivity.day} · 北京时间</span>
+          <span>{day} · 北京时间</span>
+          <ProjectExport
+            rows={rows}
+            day={day}
+            scope={['报表看板', stageLabels[stage], query.trim()]
+              .filter(Boolean)
+              .join(' / ')}
+          />
         </div>
         <div className="npi-module-filters">
           <label>
@@ -445,7 +537,7 @@ export function NpiReports({
             <input
               aria-label="报表项目搜索"
               type="search"
-              placeholder="电机类型 / 编号 / 型号"
+              placeholder="型号、编号、客户、负责人"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               maxLength={200}
@@ -472,6 +564,19 @@ export function NpiReports({
             在研项目 <strong>{metrics.active}</strong>
           </span>
           <span>
+            7 天内到期 <strong>{soon}</strong>
+          </span>
+          <span>
+            样机已超期{' '}
+            <strong className={late ? 'pm-danger' : ''}>{late}</strong>
+          </span>
+          <span>
+            未结问题{' '}
+            <strong>
+              {projects.reduce((n, p) => n + p.openIssueCount, 0)}
+            </strong>
+          </span>
+          <span>
             完成项目{' '}
             <strong>
               {projects.filter((p) => p.currentNpiStage === 'completed').length}
@@ -487,6 +592,7 @@ export function NpiReports({
         <div className="npi-stage-distribution">
           {Object.entries(stageLabels).map(([value, label]) => (
             <button
+              data-stage={value}
               key={value}
               aria-pressed={stage === value}
               onClick={() => setStage(stage === value ? 'all' : value)}
@@ -499,52 +605,16 @@ export function NpiReports({
           ))}
         </div>
         <p className="npi-list-summary">
-          按期率按已完成项目的样机装配实际日期计算；尚未记录实际日期的项目不计为按期。
+          按期率为结项项目中整机按期完成的比例。未记录整机完成日的项目不计为按期。
         </p>
-        <div ref={completeStart} className="npi-table-scroll">
-          <table className="npi-table npi-tracking-table">
-            <thead>
-              <tr>
-                <th>项目清单</th>
-                <th>阶段</th>
-                <th>样机要求</th>
-                <th>样机实际</th>
-                <th>完成结果</th>
-              </tr>
-            </thead>
-            <tbody>
-              {completedPage.items.map((p) => {
-                const completion = projectCompletion(p)
-                return (
-                  <tr key={p.id}>
-                    <td data-label="项目清单">
-                      <button
-                        className="npi-project-link"
-                        onClick={() => onOpen(p.id)}
-                      >
-                        {projectTitle(p)} ↗
-                      </button>
-                      {identity(p)}
-                    </td>
-                    <td data-label="阶段">{stageLabels[p.currentNpiStage]}</td>
-                    <td data-label="样机要求">{p.prototypeRequiredDate}</td>
-                    <td data-label="样机实际">
-                      {completion.actualDate || '未记录'}
-                    </td>
-                    <td data-label="完成结果">
-                      {p.currentNpiStage !== 'completed'
-                        ? '进行中'
-                        : completion.onTime
-                          ? '按期完成'
-                          : completion.actualDate
-                            ? '晚于要求'
-                            : '待核对实际日期'}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+        <div ref={completeStart}>
+          {rows.length > 0 && (
+            <ProjectProgressTable
+              rows={completedPage.items}
+              label="项目清单"
+              onOpen={onOpen}
+            />
+          )}
           {!projects.length && (
             <p className="npi-module-empty">
               当前范围没有项目，请调整阶段或搜索条件。

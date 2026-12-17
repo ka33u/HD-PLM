@@ -1,6 +1,6 @@
 {
   "name": "hd-plm",
-  "version": "4.4.7",
+  "version": "4.5.0",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-or-later",
@@ -44,6 +44,7 @@
     "test:manufacturing-owner": "node --import tsx --test tests/manufacturing-owner.test.ts",
     "test:quality": "node --import tsx --test tests/quality.test.ts tests/quality-browser.test.ts",
     "test:delivery-selection": "node --import tsx --test tests/delivery-selection.test.ts",
+    "test:project-progress": "node --import tsx --test tests/project-progress-browser.test.ts",
     "test:date-search": "node --import tsx --test tests/date-search-browser.test.ts"
   },
   "dependencies": {

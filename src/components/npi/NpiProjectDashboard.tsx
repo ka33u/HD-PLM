@@ -1,47 +1,73 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { stageLabels } from './navigation'
-import { projectTitle } from '../../lib/npi/project-identity'
-import { useMemo, useRef, useState } from 'react'
-import { ChevronRight } from 'lucide-react'
+import {
+  ProjectProgressTable,
+  useProjectRows,
+  ProgressFilters,
+  ProjectExport,
+  focusLabels,
+} from './NpiProjectProgress'
+import { selectProgressRows } from '../../lib/npi/project-progress'
+import type { ProjectPeople } from '../../lib/npi/project-progress'
+import { useMemo, useRef } from 'react'
+import {
+  ChevronRight,
+  Layers,
+  MessageCircle,
+  TriangleAlert,
+  Clock3,
+  CalendarDays,
+  CircleCheck,
+} from 'lucide-react'
 import {
   dashboardMetrics,
   isExceptional,
   projectCompletion,
   scopeDashboardProjects,
-  selectDashboardProjects,
 } from '../../lib/npi/project-dashboard'
 import { NpiActivity } from './NpiActivity'
 import { NpiDashboardBriefs } from './NpiDashboardBriefs'
 import { NpiPagination, usePagination } from './NpiPagination'
 import { NpiAssignedMaterials } from './NpiAssignedMaterials'
-import type { ProjectFilter } from '../../lib/npi/project-dashboard'
+import type { ProjectFilters } from './NpiProjectProgress'
 import type { NpiDashboard, NpiMetadata } from '../../lib/npi/service'
 
-const stages = stageLabels
-const statuses: Record<string, string> = {
-  pending_reply: '待回复',
-  normal: '正常',
-  risk: '风险',
-  overdue: '逾期',
-  completed: '完成',
-}
+const metricsList = [
+  ['all', '在研新品', Layers],
+  ['pending_reply', '待回复项目', MessageCircle],
+  ['risk', '风险项目', TriangleAlert],
+  ['overdue', '逾期项目', Clock3],
+  ['month', '本月样机目标', CalendarDays],
+  ['completed', '完成项目按期率', CircleCheck],
+] as const
 export function NpiProjectDashboard({
   dashboard,
+  filters,
   actor,
+  people,
   view,
   onOpen,
   onCreate,
 }: {
   dashboard: NpiDashboard
+  filters: ProjectFilters
   actor: NpiMetadata['actor']
+  people: ProjectPeople
   view: string
-  onOpen: (id: string, itemId?: string) => void
+  onOpen: (id: string, itemId?: string, tab?: string) => void
   onCreate: () => void
 }) {
-  const [filter, setFilter] = useState<ProjectFilter>('all')
-  const [search, setSearch] = useState('')
-  const [exceptionsOnly, setExceptionsOnly] = useState(false)
-  const [normalExpanded, setNormalExpanded] = useState(false)
+  const {
+    filter,
+    search,
+    exceptionsOnly,
+    setExceptionsOnly,
+    normalExpanded,
+    setNormalExpanded,
+    stage,
+    focus,
+    order,
+  } = filters
   const day = dashboard.todayActivity.day
   const projects = useMemo(
     () => scopeDashboardProjects(dashboard.projects, view, actor),
@@ -51,27 +77,38 @@ export function NpiProjectDashboard({
     () => dashboardMetrics(projects, day),
     [projects, day],
   )
-  const selected = useMemo(
-    () =>
-      selectDashboardProjects(projects, {
-        filter,
-        search,
-        exceptionsOnly,
-        day,
-      }),
-    [projects, filter, search, exceptionsOnly, day],
+  const values = {
+    all: metrics.active,
+    pending_reply: metrics.pending,
+    risk: metrics.risk,
+    overdue: metrics.overdue,
+    month: metrics.month,
+    completed: metrics.onTimeRate == null ? '—' : metrics.onTimeRate + '%',
+  }
+  const { rows: selected, candidates } = useProjectRows(
+    projects,
+    people,
+    day,
+    filters,
   )
+  const soon = selectProgressRows(selected, 'soon', 'risk').length
+  const late = selectProgressRows(selected, 'late', 'risk').length
+  const issues = selected.reduce((n, r) => n + r.p.openIssueCount, 0)
   const { normal, primary } = useMemo(() => {
-    const normalRows =
-      filter === 'all' && !search.trim()
-        ? selected.filter((p) => p.riskStatus === 'normal')
-        : []
-    const normalIds = new Set(normalRows.map((p) => p.id))
+    const group =
+      filter === 'all' &&
+      !search.trim() &&
+      stage === 'all' &&
+      focus === 'any' &&
+      order === 'risk' &&
+      selected.some((r) => r.p.riskStatus !== 'normal')
     return {
-      normal: normalRows,
-      primary: selected.filter((p) => !normalIds.has(p.id)),
+      normal: group ? selected.filter((r) => r.p.riskStatus === 'normal') : [],
+      primary: group
+        ? selected.filter((r) => r.p.riskStatus !== 'normal')
+        : selected,
     }
-  }, [selected, filter, search])
+  }, [selected, filter, search, stage, focus, order])
   const primaryStart = useRef<HTMLDivElement>(null),
     normalStart = useRef<HTMLDivElement>(null)
   const primaryPage = usePagination(primary, 25, primaryStart),
@@ -96,226 +133,67 @@ export function NpiProjectDashboard({
       },
     }
   }, [dashboard, projects, metrics])
-  const drilldown = (next: ProjectFilter) => {
-    setFilter(next)
-    setSearch('')
-    setExceptionsOnly(false)
-    setNormalExpanded(true)
-  }
-  const reset = () => {
-    setFilter('all')
-    setSearch('')
-    setExceptionsOnly(false)
-    setNormalExpanded(false)
-  }
-  const table = (rows: typeof projects, label: string) => (
-    <div className="npi-table-scroll">
-      <table
-        className="npi-table npi-tracking-table project-list"
-        aria-label={label}
-      >
-        <thead>
-          <tr>
-            <th>新品项目</th>
-            <th>当前阶段</th>
-            <th>样机要求</th>
-            <th>制造承诺齐套</th>
-            <th>系统预测齐套</th>
-            <th>当前瓶颈 / 完成结果</th>
-            <th>状态</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((p) => {
-            const completion = projectCompletion(p)
-            return (
-              <tr key={p.id} data-project-id={p.id}>
-                <td data-label="新品项目">
-                  <button
-                    className="npi-project-link"
-                    onClick={() => onOpen(p.id)}
-                  >
-                    {projectTitle(p)}
-                    <ChevronRight size={15} />
-                  </button>
-                  <small>
-                    {p.code} · {p.motorModel}
-                  </small>
-                </td>
-                <td data-label="当前阶段">
-                  {stages[p.currentNpiStage]}
-                  {p.lifecycle?.pendingCount > 0 && (
-                    <small>流程待办 {p.lifecycle.pendingCount} 项</small>
-                  )}
-                  {!!p.lifecycle?.overdueCount && (
-                    <small className="npi-warning-text">
-                      流程逾期 {p.lifecycle.overdueCount} 项
-                    </small>
-                  )}
-                </td>
-                <td data-label="样机要求">
-                  <span className="npi-date">{p.prototypeRequiredDate}</span>
-                </td>
-                <td data-label="制造承诺齐套">
-                  <span className="npi-date">
-                    {p.kit.manufacturingCommittedKitDate || '—'}
-                  </span>
-                </td>
-                <td data-label="系统预测齐套">
-                  <div>
-                    <span className="npi-date">
-                      {p.kit.predictedKitDate || '—'}
-                    </span>
-                    {!p.kit.predictionComplete && (
-                      <small className="npi-warning-text">预测不完整</small>
-                    )}
-                  </div>
-                </td>
-                <td
-                  data-label={
-                    p.currentNpiStage === 'completed' ? '完成结果' : '当前瓶颈'
-                  }
-                >
-                  <div>
-                    {p.currentNpiStage === 'completed' ? (
-                      <>
-                        {completion.actualDate || '未记录样机实际完成'}
-                        <small>
-                          {completion.onTime
-                            ? '按期完成'
-                            : completion.actualDate
-                              ? '晚于样机要求'
-                              : '未计入按期完成'}
-                        </small>
-                      </>
-                    ) : p.lifecycle?.overdueCount ||
-                      p.lifecycle?.failedCount ? (
-                      <button
-                        className="npi-project-link"
-                        onClick={() => onOpen(p.id)}
-                      >
-                        {p.lifecycle.overdueCount
-                          ? `流程跟进逾期 · ${p.lifecycle.nextDate}`
-                          : '流程结论未通过，待整改复核'}
-                      </button>
-                    ) : (
-                      <>
-                        <button
-                          className="npi-project-link"
-                          onClick={() => onOpen(p.id, p.kit.bottleneck?.id)}
-                        >
-                          {p.kit.bottleneck?.name ||
-                            (p.kit.predictionComplete
-                              ? '查看齐套明细'
-                              : '关键项待回复')}
-                        </button>
-                        <small>{p.kit.bottleneck?.ownerName}</small>
-                        <small className="npi-warning-text">
-                          {
-                            p.kit.alerts.find((a) => a.code !== 'PENDING_REPLY')
-                              ?.message
-                          }
-                        </small>
-                      </>
-                    )}
-                  </div>
-                </td>
-                <td data-label="状态">
-                  <span className={`npi-badge npi-${p.riskStatus}`}>
-                    {statuses[p.riskStatus]}
-                  </span>
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-    </div>
+  const table = (rows: typeof selected, label: string) => (
+    <ProjectProgressTable
+      rows={rows}
+      label={label}
+      onOpen={(id, tab, itemId) => onOpen(id, itemId, tab)}
+    />
   )
+  const scope = [
+    metricsList.find(([key]) => key === filter)?.[1],
+    stageLabels[stage],
+    focus === 'any' ? '' : focusLabels[focus],
+    exceptionsOnly ? '仅看异常' : '',
+    search.trim(),
+  ]
+    .filter(Boolean)
+    .join(' / ')
   return (
     <>
-      {['technical', 'manufacturing'].includes(actor.role) && (
-        <NpiAssignedMaterials
-          key={actor.id}
-          actorId={actor.id}
-          revision={dashboard}
-          managedProjectIds={dashboard.projects.map((project) => project.id)}
-        />
-      )}
-      <div className="npi-kpis" role="group" aria-label="项目指标">
-        {[
-          { key: 'all', label: '在研新品', value: metrics.active },
-          { key: 'pending_reply', label: '待回复项目', value: metrics.pending },
-          { key: 'risk', label: '风险项目', value: metrics.risk },
-          { key: 'overdue', label: '逾期项目', value: metrics.overdue },
-          { key: 'month', label: '本月样机目标', value: metrics.month },
-          {
-            key: 'completed',
-            label: '完成项目按期率',
-            value: metrics.onTimeRate == null ? '—' : `${metrics.onTimeRate}%`,
-          },
-        ].map((k) => (
+      <div className="pm-kpis" role="group" aria-label="项目指标">
+        {metricsList.map(([key, label, Icon]) => (
           <button
-            key={k.key}
-            aria-pressed={filter === k.key}
-            className={`npi-kpi ${filter === k.key ? 'selected' : ''} ${k.key}`}
-            onClick={() => drilldown(k.key as ProjectFilter)}
+            key={key}
+            data-metric={key}
+            aria-pressed={filter === key}
+            onClick={() => filters.reset(key)}
           >
-            <span>{k.label}</span>
-            <strong>{k.value}</strong>
-            <small>
-              查看项目 <ChevronRight size={12} />
-            </small>
+            <span>{label}</span>
+            <Icon size={17} aria-hidden="true" />
+            <strong>{values[key]}</strong>
+            {key === 'completed' && (
+              <small>
+                {metrics.onTime}/{metrics.completed} 个
+              </small>
+            )}
           </button>
         ))}
       </div>
-      <section className="npi-panel" aria-label="项目进度列表">
-        <div className="npi-panel-title">
-          <div>
-            <h2>新品进度概览</h2>
-            <p>
-              {view === 'manufacturing' && actor.role !== 'admin'
-                ? '本人负责制造的项目'
-                : '当前账号可见的项目'}{' '}
-              · 指标不随下方搜索变化
-            </p>
-          </div>
-          <label className="npi-search">
-            <span className="sr-only">搜索项目</span>
-            <input
-              type="search"
-              maxLength={200}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索电机类型 / 型号 / 编号"
-            />
-          </label>
+      <section className="npi-panel pm-panel" aria-label="项目进度列表">
+        <div className="pm-head">
+          <h2>新品进度概览</h2>
+          <span role="status">
+            {filter === 'all' ? '在研' : '共'} {selected.length} 个项目 · 异常{' '}
+            {selected.filter((r) => isExceptional(r.p)).length} 个
+            {filter !== 'completed' && (
+              <span className="pm-totals">
+                {' '}
+                · 7 天内到期 <b>{soon}</b> · 样机超期{' '}
+                <b className={late ? 'pm-danger' : ''}>{late}</b> · 未结问题{' '}
+                <b>{issues}</b>
+              </span>
+            )}
+            {filter === 'completed'
+              ? ' · 按期 ' +
+                selected.filter((r) => projectCompletion(r.p).onTime).length +
+                ' 个'
+              : ''}
+          </span>
+          <ProjectExport rows={selected} day={day} scope={scope} />
         </div>
-        <div className="npi-filters">
-          {(
-            [
-              ['all', '在研'],
-              ['pending_reply', '待回复'],
-              ['risk', '风险'],
-              ['overdue', '逾期'],
-              ['month', '本月样机'],
-              ['completed', '已完成'],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              aria-pressed={filter === key}
-              className={filter === key ? 'active' : ''}
-              onClick={() => {
-                setFilter(key)
-                if (key === 'completed' || key === 'month')
-                  setExceptionsOnly(false)
-              }}
-            >
-              {label}
-            </button>
-          ))}
-          <label className="npi-exception-toggle">
+        <ProgressFilters filters={filters} candidates={candidates}>
+          <label className="pm-exception">
             <input
               type="checkbox"
               checked={exceptionsOnly}
@@ -323,20 +201,7 @@ export function NpiProjectDashboard({
             />
             仅看异常
           </label>
-          <button onClick={reset}>重置筛选</button>
-        </div>
-        {!!projects.length && (
-          <p className="npi-list-summary" role="status">
-            共 {selected.length} 个项目 · 异常{' '}
-            {selected.filter(isExceptional).length} 个
-            {normal.length
-              ? ` · 正常 ${normal.length} 个${normalExpanded ? '已展开' : '已收起'}`
-              : ''}
-            {filter === 'completed'
-              ? ` · 按期 ${selected.filter((p) => projectCompletion(p).onTime).length} 个（按样机装配实际日期）`
-              : ''}
-          </p>
-        )}
+        </ProgressFilters>
         {!!primary.length && (
           <div ref={primaryStart}>
             <NpiPagination label="项目概览顶部翻页" {...primaryPage} />
@@ -396,7 +261,21 @@ export function NpiProjectDashboard({
             </div>
           )
         )}
+        {!!selected.length && (
+          <p className="pm-caption">
+            交付进度按整机、零件和工装的完成项数计算。带 *
+            的齐套预测仍待补充回复或复核。
+          </p>
+        )}
       </section>
+      {['technical', 'manufacturing'].includes(actor.role) && (
+        <NpiAssignedMaterials
+          key={actor.id}
+          actorId={actor.id}
+          revision={dashboard}
+          managedProjectIds={dashboard.projects.map((p) => p.id)}
+        />
+      )}
       <NpiDashboardBriefs projects={projects} onOpen={onOpen} />
 
       {!!projects.length && (
@@ -407,8 +286,7 @@ export function NpiProjectDashboard({
         />
       )}
       <p className="npi-footnote">
-        项目按逾期 → 风险 → 待回复 →
-        正常排序；日期采用北京时间。点击指标会清除搜索与“仅看异常”，展示对应项目；本月样机包含已完成项目。
+        点击顶部指标可切换项目范围。本月样机包含已完成项目，按期率按整机实际完成日计算。
       </p>
     </>
   )
