@@ -1,4 +1,10 @@
 import {
+  processProjects,
+  processDetail,
+  processHistory,
+  saveProcess,
+} from '../../lib/npi/process-service'
+import {
   qualityProjects,
   qualityDetail,
   qualityHistory,
@@ -211,6 +217,20 @@ app.get('/departments', async (c) =>
 )
 app.post('/departments', async (c) =>
   c.json(await saveDepartment(c.get('userId'), await c.req.json())),
+)
+app.get('/process/projects', async (c) =>
+  c.json(await processProjects(c.get('userId'))),
+)
+app.get('/process/projects/:id', async (c) =>
+  c.json(await processDetail(c.get('userId'), c.req.param('id'))),
+)
+app.post('/process/projects/:id', async (c) =>
+  c.json(
+    await saveProcess(c.get('userId'), c.req.param('id'), await c.req.json()),
+  ),
+)
+app.get('/process/records/:id/history', async (c) =>
+  c.json(await processHistory(c.get('userId'), c.req.param('id'))),
 )
 app.get('/quality/projects', async (c) =>
   c.json(await qualityProjects(c.get('userId'))),

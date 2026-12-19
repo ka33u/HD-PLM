@@ -7,6 +7,7 @@ export const projectTabs = [
   'kit',
   'bom',
   'issues',
+  'process',
   'quality',
   'files',
   'history',
@@ -37,9 +38,11 @@ export function readWorkspaceLocation(
     itemId: item && uuid.test(item) ? item : undefined,
     tab: projectTabs.includes(tab as ProjectTab)
       ? (tab as ProjectTab)
-      : view === 'bom' && project
-        ? ('bom' as const)
-        : ('overview' as const),
+      : view === 'process' && project
+        ? ('process' as const)
+        : view === 'bom' && project
+          ? ('bom' as const)
+          : ('overview' as const),
   }
 }
 export function projectLocation(

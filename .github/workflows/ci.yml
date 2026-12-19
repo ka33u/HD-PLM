@@ -54,6 +54,7 @@ jobs:
       - run: npm run test:registration
       - run: npm run test:full-journey
       - run: npm run test:quality
+      - run: npm run test:process
       - run: npm run test:guides
       - run: npm run test:manufacturing-owner
       - run: npm run test:project-workbench

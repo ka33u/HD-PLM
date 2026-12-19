@@ -78,7 +78,7 @@ export function Register() {
           <br />
           从选择部门开始。
         </h1>
-        <p>设计 · 生产 · 采购</p>
+        <p>设计 · 生产 · 采购 · 工艺 · 质量</p>
         <div className="login-line" />
         <p>
           填写信息、选择部门，

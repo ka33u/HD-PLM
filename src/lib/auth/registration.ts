@@ -14,6 +14,7 @@ import {
 } from './accounts'
 import {
   departmentCategories,
+  isDepartmentCategory,
   type DepartmentCategory,
 } from './department-categories'
 
@@ -50,11 +51,8 @@ async function departmentValue(tx: TransactionClient, id: unknown) {
     .select()
     .from(npiDepartments)
     .where(eq(npiDepartments.id, uuidValue(id)))
-  if (!department || !Object.hasOwn(departmentCategories, department.role))
-    throw new NpiError(
-      'VALIDATION_ERROR',
-      '请选择有效的设计、生产、采购或质量部门',
-    )
+  if (!department || !isDepartmentCategory(department.role))
+    throw new NpiError('VALIDATION_ERROR', '请选择有效的所属部门')
   return department
 }
 export async function registerAccount(

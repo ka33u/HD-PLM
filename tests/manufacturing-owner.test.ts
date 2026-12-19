@@ -45,6 +45,7 @@ for (const role of [
   'technical',
   'procurement',
   'quality',
+  'process',
   'supervisor',
 ])
   bad.push({ id: f.actors[role]!.id, status: 422 })

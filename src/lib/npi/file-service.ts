@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { canMaintainProcess, processProject } from './process-service'
 import { qualityProject } from './quality-service'
 import { ownsWork } from './work-ownership'
 import { createHash, randomUUID } from 'node:crypto'
@@ -23,7 +24,7 @@ import type { Actor } from './service'
 import type { TransactionClient } from '../db'
 type Run = TransactionClient | typeof db
 export type FileScope = {
-  kind: 'project' | 'tracking' | 'issue' | 'lifecycle' | 'quality'
+  kind: 'project' | 'tracking' | 'issue' | 'lifecycle' | 'quality' | 'process'
   id: string
 }
 const deny = () => {
@@ -33,7 +34,16 @@ const missing = () => {
   throw new NpiError('FILE_NOT_FOUND', '资料不存在或已不可用', 404)
 }
 export function fileScope(kind: string, id: string): FileScope {
-  if (!['project', 'tracking', 'issue', 'lifecycle', 'quality'].includes(kind))
+  if (
+    ![
+      'project',
+      'tracking',
+      'issue',
+      'lifecycle',
+      'quality',
+      'process',
+    ].includes(kind)
+  )
     throw new NpiError('VALIDATION_ERROR', '资料归属无效')
   return { kind: kind as FileScope['kind'], id: uuidValue(id) }
 }
@@ -49,6 +59,35 @@ async function access(
   canUpload: boolean
   canArchive: boolean
 }> {
+  if (scope.kind === 'process') {
+    const { id, programId, status } = s.npiProcessRecords
+    const [record] = await run
+      .select({ programId })
+      .from(s.npiProcessRecords)
+      .where(eq(id, scope.id))
+    if (!record) return missing()
+    const project = await processProject(run, actor, record.programId, edit)
+    const [latest] = await run
+      .select({ status })
+      .from(s.npiProcessRecords)
+      .where(eq(id, scope.id))
+    const allowed =
+      canMaintainProcess(actor, project) &&
+      !!latest &&
+      !['completed', 'voided'].includes(latest.status)
+    if (edit && !allowed)
+      throw new NpiError(
+        'INVALID_STATE_TRANSITION',
+        '已完成或已作废的工艺事项只读',
+        400,
+      )
+    return {
+      programId: project.programId,
+      project,
+      canUpload: allowed,
+      canArchive: allowed,
+    }
+  }
   if (scope.kind === 'quality') {
     const [record] = await run
       .select()
@@ -160,21 +199,24 @@ async function access(
   }
 }
 const condition = (scope: FileScope) =>
-  scope.kind === 'quality'
-    ? eq(s.npiAttachments.qualityRecordId, scope.id)
-    : scope.kind === 'tracking'
-      ? eq(s.npiAttachments.trackingItemId, scope.id)
-      : scope.kind === 'lifecycle'
-        ? eq(s.npiAttachments.lifecycleRecordId, scope.id)
-        : scope.kind === 'issue'
-          ? eq(s.npiAttachments.issueId, scope.id)
-          : and(
-              eq(s.npiAttachments.programId, scope.id),
-              isNull(s.npiAttachments.trackingItemId),
-              isNull(s.npiAttachments.issueId),
-              isNull(s.npiAttachments.lifecycleRecordId),
-              isNull(s.npiAttachments.qualityRecordId),
-            )
+  scope.kind === 'process'
+    ? eq(s.npiAttachments.processRecordId, scope.id)
+    : scope.kind === 'quality'
+      ? eq(s.npiAttachments.qualityRecordId, scope.id)
+      : scope.kind === 'tracking'
+        ? eq(s.npiAttachments.trackingItemId, scope.id)
+        : scope.kind === 'lifecycle'
+          ? eq(s.npiAttachments.lifecycleRecordId, scope.id)
+          : scope.kind === 'issue'
+            ? eq(s.npiAttachments.issueId, scope.id)
+            : and(
+                eq(s.npiAttachments.programId, scope.id),
+                isNull(s.npiAttachments.trackingItemId),
+                isNull(s.npiAttachments.issueId),
+                isNull(s.npiAttachments.lifecycleRecordId),
+                isNull(s.npiAttachments.qualityRecordId),
+                isNull(s.npiAttachments.processRecordId),
+              )
 
 export function attachmentPath(key: string) {
   if (!/^[a-f0-9-]{36}\.(pdf|png|jpg|jpeg|webp|docx|xlsx)$/.test(key))
@@ -210,17 +252,22 @@ export async function listFiles(userId: string, scope: FileScope) {
     .where(condition(scope))
     .orderBy(desc(s.npiAttachments.createdAt))
   const [record] =
-    scope.kind === 'quality'
+    scope.kind === 'process'
       ? await db
-          .select({ version: s.npiQualityRecords.version })
-          .from(s.npiQualityRecords)
-          .where(eq(s.npiQualityRecords.id, scope.id))
-      : scope.kind === 'lifecycle'
+          .select({ version: s.npiProcessRecords.version })
+          .from(s.npiProcessRecords)
+          .where(eq(s.npiProcessRecords.id, scope.id))
+      : scope.kind === 'quality'
         ? await db
-            .select({ version: s.npiLifecycleRecords.version })
-            .from(s.npiLifecycleRecords)
-            .where(eq(s.npiLifecycleRecords.id, scope.id))
-        : []
+            .select({ version: s.npiQualityRecords.version })
+            .from(s.npiQualityRecords)
+            .where(eq(s.npiQualityRecords.id, scope.id))
+        : scope.kind === 'lifecycle'
+          ? await db
+              .select({ version: s.npiLifecycleRecords.version })
+              .from(s.npiLifecycleRecords)
+              .where(eq(s.npiLifecycleRecords.id, scope.id))
+          : []
   return {
     recordVersion: record?.version,
     files: rows
@@ -231,6 +278,28 @@ export async function listFiles(userId: string, scope: FileScope) {
   }
 }
 export type NpiFileList = Awaited<ReturnType<typeof listFiles>>
+async function reviseProcessRecord(
+  tx: TransactionClient,
+  id: string,
+  actor: Actor,
+  expected: unknown,
+) {
+  const records = s.npiProcessRecords
+  const [row] = await tx
+    .select({ version: records.version })
+    .from(records)
+    .where(eq(records.id, id))
+  if (!row) return missing()
+  versionCheck(row.version, expected)
+  await tx
+    .update(records)
+    .set({
+      version: row.version + 1,
+      updatedAt: new Date(),
+      updatedBy: actor.id,
+    })
+    .where(eq(records.id, id))
+}
 export async function uploadFile(
   userId: string,
   scope: FileScope,
@@ -247,7 +316,7 @@ export async function uploadFile(
     : f.name.slice(0, 200)
   const category = input.category
   if (
-    !(['lifecycle', 'quality'].includes(scope.kind)
+    !(['lifecycle', 'quality', 'process'].includes(scope.kind)
       ? ['report', 'evidence'].includes(String(category))
       : scope.kind === 'project'
         ? category === 'technical'
@@ -269,7 +338,7 @@ export async function uploadFile(
   const requestHash = createHash('sha256')
     .update(
       JSON.stringify(
-        ['lifecycle', 'quality'].includes(scope.kind)
+        ['lifecycle', 'quality', 'process'].includes(scope.kind)
           ? [scope, title, category, f.name, fileHash, analysis, conclusion]
           : [scope, title, category, f.name, fileHash],
       ),
@@ -305,6 +374,15 @@ export async function uploadFile(
           )
         return summary(existing)
       }
+      if (scope.kind === 'process')
+        await reviseProcessRecord(
+          tx,
+          scope.id,
+          actor,
+          input.expectedRecordVersion === undefined
+            ? undefined
+            : Number(input.expectedRecordVersion),
+        )
       if (scope.kind === 'quality') {
         const [record] = await tx
           .select()
@@ -341,6 +419,7 @@ export async function uploadFile(
         trackingItemId: scope.kind === 'tracking' ? scope.id : null,
         issueId: scope.kind === 'issue' ? scope.id : null,
         lifecycleRecordId: scope.kind === 'lifecycle' ? scope.id : null,
+        processRecordId: scope.kind === 'process' ? scope.id : null,
         qualityRecordId: scope.kind === 'quality' ? scope.id : null,
         analysis,
         conclusion,
@@ -407,15 +486,17 @@ export async function uploadFile(
   }
 }
 const scopeOf = (r: Row): FileScope =>
-  r.file.qualityRecordId
-    ? { kind: 'quality', id: r.file.qualityRecordId }
-    : r.file.lifecycleRecordId
-      ? { kind: 'lifecycle', id: r.file.lifecycleRecordId }
-      : r.file.trackingItemId
-        ? { kind: 'tracking', id: r.file.trackingItemId }
-        : r.file.issueId
-          ? { kind: 'issue', id: r.file.issueId }
-          : { kind: 'project', id: r.file.programId }
+  r.file.processRecordId
+    ? { kind: 'process', id: r.file.processRecordId }
+    : r.file.qualityRecordId
+      ? { kind: 'quality', id: r.file.qualityRecordId }
+      : r.file.lifecycleRecordId
+        ? { kind: 'lifecycle', id: r.file.lifecycleRecordId }
+        : r.file.trackingItemId
+          ? { kind: 'tracking', id: r.file.trackingItemId }
+          : r.file.issueId
+            ? { kind: 'issue', id: r.file.issueId }
+            : { kind: 'project', id: r.file.programId }
 export async function downloadFile(userId: string, id: string) {
   const [r] = await query(db).where(eq(s.npiAttachments.id, uuidValue(id)))
   if (!r) return missing()
@@ -455,6 +536,13 @@ export async function archiveFile(
     const permission = await access(tx, actor, scopeOf(r), true)
     if (!permission.canArchive || permission.programId !== r.file.programId)
       return deny()
+    if (r.file.processRecordId)
+      await reviseProcessRecord(
+        tx,
+        r.file.processRecordId,
+        actor,
+        input.expectedRecordVersion,
+      )
     if (r.file.lifecycleRecordId) {
       const [record] = await tx
         .select()

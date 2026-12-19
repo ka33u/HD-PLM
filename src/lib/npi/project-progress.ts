@@ -8,7 +8,7 @@ export type ProjectPeople = ReadonlyMap<string, string>
 export type ProjectAction = {
   label: string
   detail: string
-  tab: 'overview' | 'manufacturing' | 'issues' | 'bom' | 'kit'
+  tab: 'overview' | 'manufacturing' | 'issues' | 'bom' | 'kit' | 'process'
   itemId?: string
 }
 export const daysBetween = (start: string, end: string) =>
@@ -67,6 +67,15 @@ function followUp(
         : 'BOM 待分配 ' + p.untrackedBomCount + ' 项',
       detail: owner,
       tab: 'bom',
+    }
+  const tracking = p.processSummary
+  if (tracking?.overdue || tracking?.rework)
+    return {
+      label: tracking.overdue
+        ? '工艺工装逾期 ' + tracking.overdue + ' 项'
+        : '工艺工装待整改 ' + tracking.rework + ' 项',
+      detail: '待跟进 ' + tracking.open + ' 项',
+      tab: 'process',
     }
   const priorities: Record<string, number> = {
     overdue: 0,
@@ -183,13 +192,15 @@ export function summarizeProject(
 }
 export type ProjectSummary = ReturnType<typeof summarizeProject>
 export type ProjectOrder = 'risk' | 'date' | 'progress' | 'issues' | 'code'
-export type ProjectFocus = 'any' | 'soon' | 'issues' | 'review' | 'late'
+export type ProjectFocus =
+  'any' | 'soon' | 'issues' | 'review' | 'late' | 'process'
 export function selectProgressRows(
   rows: ProjectSummary[],
   focus: ProjectFocus,
   order: ProjectOrder,
 ) {
   const visible = rows.filter(({ p, completion, days }) => {
+    if (focus === 'process') return !!p.processSummary?.open
     if (focus === 'issues') return p.openIssueCount > 0
     if (focus === 'review')
       return p.bomReviewCount > 0 || p.untrackedBomCount > 0

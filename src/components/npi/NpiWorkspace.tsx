@@ -10,6 +10,7 @@ import {
   NpiQualityPanel,
   NpiQualityNotice,
 } from './NpiQuality'
+import { NpiProcessWorkbench, NpiProcessPanel } from './NpiProcess'
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { NpiProjectWorkbench } from './NpiProjectWorkbench'
 import { ownsWork } from '../../lib/npi/work-ownership'
@@ -61,6 +62,7 @@ import {
   SlidersHorizontal,
   Upload,
   Trash2,
+  Wrench,
   Zap,
 } from 'lucide-react'
 import {
@@ -118,6 +120,7 @@ import './compact-bom.css'
 import './project-workbench.css'
 
 const moduleIcons = {
+  process: Wrench,
   quality: FileSpreadsheet,
   guides: BookOpen,
   trash: Trash2,
@@ -145,6 +148,7 @@ const roleNames: Record<string, string> = {
   technical: '技术负责人',
   manufacturing: '制造负责人',
   procurement: '采购',
+  process: '工艺',
   quality: '质量',
   supervisor: '主管',
 }
@@ -448,6 +452,15 @@ export function NpiWorkspace() {
     },
     [],
   )
+  const processSummary =
+    project && project.currentNpiStage !== 'completed'
+      ? dashboard?.projects.find((p) => p.id === project.id)?.processSummary
+      : undefined
+  const refreshProcessCounts = useCallback(() => {
+    void api<NpiDashboard>('/dashboard')
+      .then(setDashboard)
+      .catch(() => setError('工艺提醒更新失败，请刷新页面查看最新进度'))
+  }, [api])
   const refresh = useCallback(
     async (configurationOnly = false) => {
       const refreshRevision = projectRequest.current
@@ -476,15 +489,16 @@ export function NpiWorkspace() {
                 ? 'manufacturing'
                 : next.actor.role === 'procurement'
                   ? 'procurement'
-                  : next.actor.role === 'quality'
-                    ? 'quality'
+                  : next.actor.role === 'quality' ||
+                      next.actor.role === 'process'
+                    ? next.actor.role
                     : 'dashboard',
           )
         }
         setMeta(next)
         const loadProjects = !configurationOnly || next.actor.role !== 'admin'
         if (
-          !['procurement', 'quality'].includes(next.actor.role) &&
+          !['procurement', 'quality', 'process'].includes(next.actor.role) &&
           loadProjects
         )
           setDashboard(await api<NpiDashboard>('/dashboard'))
@@ -599,12 +613,25 @@ export function NpiWorkspace() {
     if (!route.projectId) return
     if (
       route.view &&
-      ['manufacturing', 'purchasing', 'procurement', 'quality'].includes(
-        route.view,
-      ) &&
+      [
+        'manufacturing',
+        'purchasing',
+        'procurement',
+        'quality',
+        'process',
+      ].includes(route.view) &&
       navigationFor(meta.actor.role).includes(route.view)
     ) {
       setWorkbenchProjectId(route.projectId)
+      return
+    }
+    if (meta.actor.role === 'process') {
+      const id = route.tab === 'process' ? route.projectId : null
+      const url = '/npi?view=process' + (id ? '&project=' + id : '')
+      setView('process')
+      setWorkbenchProjectId(id)
+      window.history.replaceState(null, '', url)
+      lastNavigationUrl.current = url
       return
     }
     if (meta.actor.role === 'quality') {
@@ -1434,20 +1461,24 @@ export function NpiWorkspace() {
         ? requested
         : meta?.actor.role === 'procurement'
           ? 'procurement'
-          : meta?.actor.role === 'quality'
-            ? 'quality'
+          : meta?.actor.role === 'quality' || meta?.actor.role === 'process'
+            ? meta.actor.role
             : 'dashboard'
       if (
         route.projectId &&
-        ['manufacturing', 'purchasing', 'procurement', 'quality'].includes(
-          destination,
-        )
+        [
+          'manufacturing',
+          'purchasing',
+          'procurement',
+          'quality',
+          'process',
+        ].includes(destination)
       ) {
         navigate(destination, false)
         setWorkbenchProjectId(route.projectId)
       } else if (
         meta &&
-        !['procurement', 'quality'].includes(meta.actor.role) &&
+        !['procurement', 'quality', 'process'].includes(meta.actor.role) &&
         route.projectId
       ) {
         if (project?.id === route.projectId) {
@@ -1664,7 +1695,12 @@ export function NpiWorkspace() {
             view !== 'trash' &&
             !(
               workbenchProjectId &&
-              ['manufacturing', 'purchasing', 'procurement'].includes(view)
+              [
+                'manufacturing',
+                'purchasing',
+                'procurement',
+                'process',
+              ].includes(view)
             ) && (
               <div className="npi-heading">
                 <div>
@@ -1690,6 +1726,8 @@ export function NpiWorkspace() {
               'data',
               'settings',
               'procurement',
+              'process',
+              'quality',
               'trash',
               'guides',
             ].includes(view) &&
@@ -1698,6 +1736,22 @@ export function NpiWorkspace() {
                 正在读取业务数据…
               </p>
             )}
+          {meta && view === 'process' && (
+            <NpiProcessWorkbench
+              api={api}
+              projectId={workbenchProjectId}
+              revision={workbenchRevision}
+              onChanged={
+                meta.actor.role === 'admin' ? refreshProcessCounts : undefined
+              }
+              onSelect={(id) => {
+                setWorkbenchProjectId(id)
+                const url = `/npi?view=process${id ? `&project=${id}` : ''}`
+                window.history.pushState(null, '', url)
+                lastNavigationUrl.current = url
+              }}
+            />
+          )}
           {meta && view === 'quality' && (
             <NpiQualityWorkbench
               api={api}
@@ -1972,6 +2026,12 @@ export function NpiWorkspace() {
                     交付任务
                   </TabsTrigger>
                   <TabsTrigger value="bom">BOM明细</TabsTrigger>
+                  <TabsTrigger value="process">
+                    工艺工装
+                    {processSummary?.open
+                      ? ' (' + processSummary.open + ')'
+                      : ''}
+                  </TabsTrigger>
                   <TabsTrigger value="quality">质量记录</TabsTrigger>
                   <TabsTrigger value="issues">
                     问题闭环{' '}
@@ -2023,10 +2083,37 @@ export function NpiWorkspace() {
                     </button>
                   </div>
                 )}
+                <TabsContent value="process">
+                  <NpiProcessPanel
+                    api={api}
+                    projectId={project.id}
+                    revision={workbenchRevision}
+                    onChanged={refreshProcessCounts}
+                  />
+                </TabsContent>
                 <TabsContent value="quality">
                   <NpiQualityPanel api={api} projectId={project.id} />
                 </TabsContent>
                 <TabsContent value="overview">
+                  {!!processSummary?.open && (
+                    <div className="quality-notice" role="status">
+                      <span>
+                        工艺工装待跟进 {processSummary.open} 项
+                        {processSummary.rework
+                          ? ' · 待整改 ' + processSummary.rework + ' 项'
+                          : ''}
+                        {processSummary.overdue
+                          ? ' · 逾期 ' + processSummary.overdue + ' 项'
+                          : ''}
+                      </span>
+                      <button
+                        className="npi-button secondary"
+                        onClick={() => changeProjectTab('process')}
+                      >
+                        查看工艺工装
+                      </button>
+                    </div>
+                  )}
                   <NpiQualityNotice
                     key={project.id + project.version}
                     api={api}

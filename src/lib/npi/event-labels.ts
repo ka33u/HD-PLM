@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export const eventLabels: Record<string, string> = {
+  PROCESS_SAVE: '登记或编辑工艺工装',
+  PROCESS_FOLLOW: '跟进工艺工装',
+  PROCESS_REOPEN: '重新跟进工艺工装',
+  PROCESS_VOID: '作废工艺工装',
   QUALITY_SAVE: '保存质量草稿',
   QUALITY_SUBMIT: '提交质量记录',
   QUALITY_REOPEN: '撤回质量记录编辑',
@@ -41,6 +45,15 @@ export const eventLabels: Record<string, string> = {
   DETAILS_UPDATED: '补充供应商 / 备注',
 }
 export const eventGroups = {
+  process: {
+    label: '工艺工装',
+    actions: [
+      'PROCESS_SAVE',
+      'PROCESS_FOLLOW',
+      'PROCESS_REOPEN',
+      'PROCESS_VOID',
+    ],
+  },
   quality: {
     label: '质量记录',
     actions: [

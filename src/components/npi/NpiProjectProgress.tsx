@@ -353,6 +353,7 @@ export const focusLabels = {
   late: '样机已超期',
   issues: '有未结问题',
   review: 'BOM 待处理',
+  process: '工艺工装待跟进',
 }
 const orderLabels = {
   risk: '异常优先',

@@ -23,6 +23,7 @@ import type {
   LifecycleKind,
   LifecycleResult,
 } from '../../npi/lifecycle'
+import type { ProcessKind, ProcessStatus } from '../../npi/process'
 import type { NpiStage } from '../../npi/domain'
 
 const created = () =>
@@ -66,7 +67,9 @@ export const npiDepartments = pgTable('npi_departments', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: varchar('name', { length: 100 }).notNull().unique(),
   role: varchar('role', { length: 30 })
-    .$type<'technical' | 'manufacturing' | 'procurement' | 'quality'>()
+    .$type<
+      'technical' | 'manufacturing' | 'procurement' | 'quality' | 'process'
+    >()
     .notNull(),
   version: integer('version').notNull().default(1),
   createdAt: created(),
@@ -82,6 +85,7 @@ export const npiUserRoles = pgTable('npi_user_roles', {
       | 'manufacturing'
       | 'procurement'
       | 'quality'
+      | 'process'
       | 'supervisor'
       | 'admin'
     >()
@@ -380,6 +384,51 @@ export const npiQualityRecords = pgTable(
   },
   (t) => [index('npi_quality_project').on(t.programId, t.kind, t.createdAt)],
 )
+export const npiProcessRecords = pgTable(
+  'npi_process_records',
+  {
+    id: uuid('id').primaryKey(),
+    programId: uuid('program_id')
+      .notNull()
+      .references(() => npiProjects.programId, { onDelete: 'restrict' }),
+    kind: varchar('kind', { length: 30 }).$type<ProcessKind>().notNull(),
+    title: varchar('title', { length: 200 }).notNull(),
+    part: varchar('part', { length: 300 }).notNull().default(''),
+    description: text('description').notNull().default(''),
+    ownerId: uuid('owner_id')
+      .notNull()
+      .references(() => users.id),
+    dueDate: date('due_date').notNull(),
+    toolingId: uuid('tooling_id').references(() => npiTrackingItems.id, {
+      onDelete: 'restrict',
+    }),
+    status: varchar('status', { length: 30 })
+      .$type<ProcessStatus>()
+      .notNull()
+      .default('planned'),
+    latestNote: text('latest_note').notNull().default(''),
+    followDate: date('follow_date'),
+    completedDate: date('completed_date'),
+    version: integer('version').notNull().default(1),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    updatedBy: uuid('updated_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: created(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    index('npi_process_project').on(t.programId, t.status, t.dueDate),
+    uniqueIndex('npi_process_tool')
+      .on(t.toolingId)
+      .where(sql`${t.kind} = 'tooling' and ${t.status} <> 'voided'`),
+  ],
+)
+
 export const npiAttachments = pgTable(
   'npi_attachments',
   {
@@ -393,6 +442,9 @@ export const npiAttachments = pgTable(
     issueId: uuid('issue_id').references(() => npiIssues.id),
     lifecycleRecordId: uuid('lifecycle_record_id').references(
       () => npiLifecycleRecords.id,
+    ),
+    processRecordId: uuid('process_record_id').references(
+      () => npiProcessRecords.id,
     ),
     qualityRecordId: uuid('quality_record_id').references(
       () => npiQualityRecords.id,

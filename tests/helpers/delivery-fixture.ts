@@ -30,6 +30,8 @@ export async function deliveryFixture(
     procurement: 'procurement',
     supervisor: 'supervisor',
     admin: 'admin',
+    process: 'process',
+    processPeer: 'process',
     quality: 'quality',
     qualityPeer: 'quality',
     peer: 'manufacturing',

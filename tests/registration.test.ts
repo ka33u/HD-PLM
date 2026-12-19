@@ -114,6 +114,7 @@ try {
     assert.equal(result.status, 200)
     assert.deepEqual(result.data.departments.map((d: any) => d.role).sort(), [
       'manufacturing',
+      'process',
       'procurement',
       'quality',
       'technical',
@@ -123,7 +124,7 @@ try {
     assert.equal(result.data.approvalRequired, true)
   })
   await test('public requests validate confirmations, departments and origin and cannot assign privileges', async () => {
-    for (const role of ['admin', 'supervisor', 'technical'])
+    for (const role of ['admin', 'supervisor', 'technical', 'process'])
       assert.equal(
         (await call('/api/auth/register', 'POST', { ...member, role })).status,
         422,
@@ -339,6 +340,86 @@ try {
       (await call('/api/auth/me', 'GET', undefined, identity)).status,
       401,
     )
+  })
+  await test('approved process staff have process access only and require a matching department', async () => {
+    const p = payload('process')
+    assert.equal((await call('/api/auth/register', 'POST', p)).status, 201)
+    assert.equal(
+      (await call('/api/auth/login', 'POST', p)).data.code,
+      'REGISTRATION_PENDING',
+    )
+    const user = await account(p.email)
+    const approval = await call(
+      '/api/accounts/' + user.id + '/registration',
+      'POST',
+      {
+        decision: 'approve',
+        expectedVersion: user.version,
+        departmentId: p.departmentId,
+        reason: '核对工艺部成员',
+      },
+      admin,
+    )
+    assert.equal(approval.status, 200)
+    const signed = await call('/api/auth/login', 'POST', p)
+    assert.equal(signed.status, 200)
+    assert.equal(signed.data.user.role, 'process')
+    const identity = {
+      id: user.id,
+      token: /session=([a-f0-9]{64})/.exec(signed.cookie!)![1]!,
+    }
+    const meta = (await call('/api/v1/npi/meta', 'GET', undefined, identity))
+      .data
+    assert.equal(meta.actor.departmentId, p.departmentId)
+    assert.equal(meta.actor.departmentRole, 'process')
+    assert.deepEqual(meta.actor.collaboratorIds, [])
+    assert.deepEqual(meta.users, [])
+    assert.deepEqual(meta.templates, [])
+    assert.equal(
+      (await call('/api/v1/npi/process/projects', 'GET', undefined, identity))
+        .status,
+      200,
+    )
+    for (const route of [
+      '/dashboard',
+      '/workbench/projects?kind=manufacturing',
+      '/workbench/projects?kind=procurement',
+      '/workbench/procurement',
+      '/workbench/materials',
+      '/quality/projects',
+      '/departments',
+    ]) {
+      assert.equal(
+        (await call('/api/v1/npi' + route, 'GET', undefined, identity)).status,
+        403,
+        route,
+      )
+    }
+    const path = '/api/v1/npi/departments'
+    const groups = await call(path, 'GET', undefined, admin)
+    const group = groups.data.departments.find(
+      (d: any) => d.id === p.departmentId,
+    )
+    const update = {
+      id: group.id,
+      name: group.name,
+      role: group.role,
+      expectedVersion: group.version,
+      memberIds: [user.id],
+      reason: '核对工艺成员',
+    }
+    assert.equal(
+      (
+        await call(
+          path,
+          'POST',
+          { ...update, memberIds: [manufacturer.id] },
+          admin,
+        )
+      ).status,
+      422,
+    )
+    assert.equal((await call(path, 'POST', update, admin)).status, 200)
   })
   await test('rejection needs a reason, stays closed, and can be re-reviewed into the correct department', async () => {
     const p = payload(),
@@ -556,6 +637,10 @@ try {
     ).toBeVisible()
     await phone.getByLabel('姓名', { exact: true }).fill('手机采购注册')
     await phone.getByLabel('邮箱', { exact: true }).fill(mobileMember.email)
+    await phone.getByLabel('部门类别', { exact: true }).selectOption('process')
+    await expect(phone.getByLabel('所属部门', { exact: true })).toHaveValue(
+      dept('process').id,
+    )
     await phone
       .getByLabel('部门类别', { exact: true })
       .selectOption('procurement')
@@ -648,6 +733,11 @@ try {
     await expect(row).toContainText('采购部')
     await row.getByRole('button', { name: '审核注册' }).click()
     const dialog = page.getByRole('dialog')
+    await expect(
+      dialog
+        .getByLabel('开通部门', { exact: true })
+        .locator('option[value="' + dept('process').id + '"]'),
+    ).toHaveCount(1)
     await expect(dialog.getByLabel('开通部门', { exact: true })).toHaveValue(
       mobileMember.departmentId,
     )

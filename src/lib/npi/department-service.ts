@@ -5,6 +5,7 @@ import { users } from '../db/schema/users'
 import * as s from '../db/schema/npi'
 import { accountRegistrations } from '../db/schema/registrations'
 import { requireAdmin } from '../auth/accounts'
+import { isDepartmentCategory } from '../auth/department-categories'
 import { event, uuidValue, versionCheck } from './service'
 import { NpiError, textValue } from './domain'
 export async function listDepartments(userId: string) {
@@ -84,14 +85,9 @@ export async function saveDepartment(
     versionCheck(old?.version || 0, input.expectedVersion)
     const name = textValue(input.name, '部门名称', 100),
       reason = textValue(input.reason, '变更原因', 2000)
-    if (
-      !['technical', 'manufacturing', 'procurement', 'quality'].includes(
-        String(input.role),
-      )
-    )
-      throw new NpiError('VALIDATION_ERROR', '请选择设计、生产或采购类别')
-    const role = input.role as
-      'technical' | 'manufacturing' | 'procurement' | 'quality'
+    const role = input.role
+    if (!isDepartmentCategory(role))
+      throw new NpiError('VALIDATION_ERROR', '请选择有效的部门类别')
     if (old && old.role !== role)
       throw new NpiError(
         'VALIDATION_ERROR',

@@ -172,6 +172,37 @@ export function NpiGuides({ api, role }: { api: Api; role: string }) {
               下载流程文件
             </button>
           </article>
+          {[
+            'process',
+            'technical',
+            'admin',
+            'supervisor',
+            'manufacturing',
+          ].includes(role) && (
+            <details
+              className="npi-guide-work-instructions"
+              open={role === 'process'}
+            >
+              <summary>新工艺与新工装跟踪操作</summary>
+              <ol>
+                <li>
+                  工艺人员在“工艺管理”中选项目。项目负责人从“新品项目”进入“工艺工装”。管理员可从两个入口维护同一份台账。
+                </li>
+                <li>
+                  涉及新工艺或新工装时再登记。填写事项名称、责任人和计划完成日期，可补充适用工序、参数与验证方法。
+                </li>
+                <li>
+                  需要实物交付时，在“交付任务”添加工装，再从台账关联。生产或采购回复的交期会同步显示在台账中。
+                </li>
+                <li>
+                  每次试制后点“跟进”，填写日期和结果。发现偏差选“待整改”，写明措施。整改后选“待验证”，复验合格后选“已完成”并填写结论。
+                </li>
+                <li>
+                  可在完成前从“详情”补充照片和资料。已完成事项可填写原因重新跟进。项目结项后只读，未完成事项不会阻止阶段推进或结项。
+                </li>
+              </ol>
+            </details>
+          )}
           <div className="npi-guide-section-title">
             <h2>操作 SOP</h2>
             <p>在线查看图文步骤，或下载课件培训使用。</p>

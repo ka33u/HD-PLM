@@ -22,6 +22,12 @@ export async function projectWorkbench(
   return db.transaction(
     async (tx) => {
       const actor = await getActor(userId, tx)
+      if (actor.role === 'process')
+        throw new NpiError(
+          'NPI_PERMISSION_DENIED',
+          '工艺岗位不能查看生产和采购工作台',
+          403,
+        )
       if (actor.role === 'procurement' && kind !== 'procurement')
         throw new NpiError(
           'NPI_PERMISSION_DENIED',

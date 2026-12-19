@@ -25,6 +25,7 @@ import {
 import { db } from '../db'
 import { projects as projectRecords } from '../db/schema/projects'
 import { users } from '../db/schema/users'
+import { isDepartmentCategory } from '../auth/department-categories'
 import * as s from '../db/schema/npi'
 import {
   NpiError,
@@ -126,20 +127,18 @@ export async function getActor(
     .where(eq(s.npiUserRoles.userId, userId))
   const role = mapping?.role
   if (!role) return denied()
-  const [department] = mapping?.departmentId
-    ? await tx
-        .select()
-        .from(s.npiDepartments)
-        .where(
-          and(
-            eq(s.npiDepartments.id, mapping.departmentId),
-            eq(
-              s.npiDepartments.role,
-              role as 'technical' | 'manufacturing' | 'procurement' | 'quality',
+  const [department] =
+    mapping?.departmentId && isDepartmentCategory(role)
+      ? await tx
+          .select()
+          .from(s.npiDepartments)
+          .where(
+            and(
+              eq(s.npiDepartments.id, mapping.departmentId),
+              eq(s.npiDepartments.role, role),
             ),
-          ),
-        )
-    : []
+          )
+      : []
   const peers =
     department && (role === 'manufacturing' || role === 'procurement')
       ? await tx
@@ -221,7 +220,7 @@ export async function manufacturingOwner(tx: Tx, id: unknown) {
 }
 export async function metadata(userId: string) {
   const actor = await getActor(userId)
-  if (['procurement', 'quality'].includes(actor.role))
+  if (['procurement', 'quality', 'process'].includes(actor.role))
     return {
       actor,
       users: [],
@@ -605,7 +604,8 @@ export async function dashboard(userId: string) {
   return db.transaction(
     async (tx) => {
       const actor = await getActor(userId, tx)
-      if (actor.role === 'procurement') return denied()
+      if (actor.role === 'procurement' || actor.role === 'process')
+        return denied()
       const visible = await tx
         .select()
         .from(s.npiProjects)
@@ -653,6 +653,30 @@ export async function dashboard(userId: string) {
       const processesByProject = groupByProject(
         processRecords,
         (r) => r.programId,
+      )
+      const activeIds = visible
+        .filter((p) => p.currentNpiStage !== 'completed')
+        .map((p) => p.programId)
+      const process = s.npiProcessRecords
+      const processCounts = activeIds.length
+        ? await tx
+            .select({
+              programId: process.programId,
+              open: sql<number>`count(*)::int`,
+              overdue: sql<number>`count(*) filter (where ${process.dueDate} < ${day})::int`,
+              rework: sql<number>`count(*) filter (where ${process.status} = 'rework')::int`,
+            })
+            .from(process)
+            .where(
+              and(
+                inArray(process.programId, activeIds),
+                sql`${process.status} not in ('completed','voided')`,
+              ),
+            )
+            .groupBy(process.programId)
+        : []
+      const processById = new Map(
+        processCounts.map(({ programId, ...counts }) => [programId, counts]),
       )
       const trackingRows = ids.length
         ? await tx
@@ -755,6 +779,9 @@ export async function dashboard(userId: string) {
           name: program?.name || '',
           code: program?.code || '',
           profile: readProjectProfile(program),
+          ...(processById.has(p.programId)
+            ? { processSummary: processById.get(p.programId) }
+            : {}),
           imports,
           ...projectSnapshot(
             p,
@@ -832,6 +859,7 @@ async function personalMaterials(
   return db.transaction(
     async (tx) => {
       const actor = await getActor(userId, tx)
+      if (actor.role === 'process') return denied()
       if (
         quick &&
         ![

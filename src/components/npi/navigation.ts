@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export const moduleInfo = {
+  process: {
+    label: '工艺管理',
+    title: '工艺管理',
+    description: '按项目登记新工艺和新工装，跟进试制验证、整改与复验。',
+  },
   quality: {
     label: '质量管理',
     title: '质量管理',
@@ -64,6 +69,7 @@ export const moduleInfo = {
 } as const
 export type ModuleId = keyof typeof moduleInfo
 export function navigationFor(role: string): Array<ModuleId> {
+  if (role === 'process') return ['process', 'guides']
   if (role === 'quality') return ['quality', 'guides']
   if (role === 'procurement') return ['procurement', 'guides']
   return [
@@ -71,7 +77,7 @@ export function navigationFor(role: string): Array<ModuleId> {
     'projects',
     'manufacturing',
     'purchasing',
-    ...(role === 'admin' ? (['quality'] as const) : []),
+    ...(role === 'admin' ? (['process', 'quality'] as const) : []),
     'guides',
     ...(role === 'admin' ? (['settings'] as const) : []),
   ]
