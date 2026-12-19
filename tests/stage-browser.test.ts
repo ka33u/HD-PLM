@@ -80,6 +80,71 @@ try {
     errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const url = `${root}/npi?view=projects&project=${pid}&tab=overview`
+  await test('an administrator advances a project from the project flow page without becoming its owner', async () => {
+    const id = await f.project()
+    const link = `${root}/npi?view=projects&project=${id}&tab=overview`
+    for (const role of ['supervisor', 'manufacturing', 'admin']) {
+      const ctx = await browser!.newContext({
+        viewport: { width: 1440, height: 960 },
+      })
+      try {
+        await ctx.addCookies([
+          { name: 'session', value: f.actors[role]!.token, url: root },
+        ])
+        const viewer = await ctx.newPage()
+        viewer.setDefaultTimeout(8000)
+        viewer.on('pageerror', (e) => errors.push(e.message))
+        await viewer.goto(link)
+        await expect(
+          viewer.getByText('下一阶段 · 制造准备', { exact: true }),
+        ).toBeVisible()
+        await expect(
+          viewer.getByRole('button', { name: '新增记录', exact: true }),
+        ).toHaveCount(0)
+        const button = viewer.getByRole('button', {
+          name: '推进阶段 · 制造准备',
+          exact: true,
+        })
+        if (role !== 'admin') {
+          await expect(button).toHaveCount(0)
+          continue
+        }
+        await expect(button).toBeEnabled()
+        await viewer.screenshot({
+          path: shots + '/admin-stage.png',
+          fullPage: true,
+        })
+        await button.click()
+        const dialog = viewer.getByRole('dialog')
+        await expect(
+          dialog.getByLabel('图纸实际完成日期', { exact: true }),
+        ).toHaveValue(today())
+        await dialog
+          .getByRole('button', { name: '确认推进', exact: true })
+          .click()
+        await expect(dialog).toHaveCount(0)
+        await expect(
+          viewer.getByRole('button', {
+            name: '推进阶段 · 样机制作',
+            exact: true,
+          }),
+        ).toBeEnabled()
+        await viewer.reload()
+        await expect(
+          viewer.locator('.npi-lifecycle-steps [aria-current="step"]'),
+        ).toHaveText('制造准备')
+        await expect(
+          viewer.getByRole('button', { name: '新增记录', exact: true }),
+        ).toHaveCount(0)
+        assert.equal(
+          (await f.detail(id)).technicalOwnerId,
+          f.actors.technical!.id,
+        )
+      } finally {
+        await ctx.close()
+      }
+    }
+  })
   await test('owner advances without records, confirms the next stage and cannot skip stages', async () => {
     await page.goto(url)
     const next = page.getByRole('button', {

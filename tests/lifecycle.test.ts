@@ -88,10 +88,10 @@ async function submit(
     status,
   )
 }
-async function advance(stage: string, status = 200) {
+async function advance(stage: string, status = 200, role = 'technical') {
   const p = await f.detail(projectId)
   return f.call(
-    'technical',
+    role,
     `/projects/${projectId}/stage`,
     'PATCH',
     {
@@ -115,11 +115,94 @@ async function closeIssue(id: string) {
   }
 }
 try {
+  await test('admin can advance another owner’s project, while edits and attachments remain owner-only', async () => {
+    const id = await f.project()
+    const recordId = await save('design', 'record', '', id)
+    const project = await f.detail(id)
+    const admin = await life(id, 'admin')
+    assert.equal(admin.canAdvance, true)
+    assert.equal(admin.canWrite, false)
+    assert.equal((await life(id)).canAdvance, true)
+    for (const role of ['manufacturing', 'supervisor'])
+      assert.equal((await life(id, role)).canAdvance, false)
+    const path = `/projects/${id}`
+    const current = await record(recordId, id)
+    await f.call(
+      'admin',
+      path + '/lifecycle/' + crypto.randomUUID(),
+      'PUT',
+      { ...lifecyclePayload('design'), expectedVersion: 0, action: 'record' },
+      403,
+    )
+    await f.call(
+      'admin',
+      path + '/lifecycle/' + recordId,
+      'PUT',
+      {
+        ...current,
+        expectedVersion: current.version,
+        title: '不能代填',
+        action: 'record',
+      },
+      403,
+    )
+    await f.call(
+      'admin',
+      '/files/lifecycle/' + recordId,
+      'POST',
+      photoForm(current.version),
+      403,
+    )
+    const first = {
+      expectedVersion: project.version,
+      currentNpiStage: 'manufacturing',
+      drawingCompleteDate: today(),
+    }
+    await f.call(
+      'admin',
+      path + '/stage',
+      'PATCH',
+      { ...first, currentNpiStage: 'prototype' },
+      400,
+    )
+    await f.call(
+      'admin',
+      path + '/stage',
+      'PATCH',
+      { ...first, drawingCompleteDate: '2099-01-01' },
+      422,
+    )
+    await f.call('admin', path + '/stage', 'PATCH', first)
+    await f.call(
+      'admin',
+      path + '/stage',
+      'PATCH',
+      { ...first, currentNpiStage: 'prototype' },
+      409,
+    )
+    const after = await f.detail(id)
+    assert.equal(after.technicalOwnerId, project.technicalOwnerId)
+    assert.equal(after.currentNpiStage, 'manufacturing')
+    assert.equal(after.drawingCompleteDate, today())
+    assert.equal(after.version, project.version + 1)
+    assert.equal((await record(recordId, id)).version, current.version)
+    const changes = after.events.filter(
+      (e: any) => e.action === 'STAGE_CHANGED',
+    )
+    assert.equal(changes.length, 1)
+    assert.equal(changes[0].actorId, f.actors.admin!.id)
+    assert.deepEqual(changes[0].detail, { from: 'design', to: 'manufacturing' })
+  })
   await test('empty records never block advancing; owner, sequence, dates and versions still apply', async () => {
     assert.equal((await f.detail(projectId)).lifecycle.pendingCount, 0)
     assert.deepEqual((await life()).gate.blockers, [])
     const p = await f.detail(projectId)
-    for (const role of ['admin', 'supervisor', 'manufacturing', 'quality']) {
+    for (const role of [
+      'supervisor',
+      'manufacturing',
+      'quality',
+      'procurement',
+    ]) {
       await f.call(
         role,
         `/projects/${projectId}/stage`,
@@ -371,9 +454,11 @@ try {
       201,
     )
     await advance('trial', 409)
+    await advance('trial', 409, 'admin')
     await closeIssue(issue.id)
     await advance('trial')
     await advance('completed', 409)
+    await advance('completed', 409, 'admin')
     const p = await f.detail(projectId)
     await f.call('manufacturing', '/tracking/batch-reply', 'POST', {
       operation: 'complete',
@@ -390,11 +475,17 @@ try {
       .set({ trackingEnabled: false, affectsKit: false })
       .where(eq(f.s.npiTrackingItems.id, task.id))
     await advance('completed', 409)
+    await advance('completed', 409, 'admin')
     await f.db
       .update(f.s.npiTrackingItems)
       .set({ trackingEnabled: true, affectsKit: true })
       .where(eq(f.s.npiTrackingItems.id, task.id))
-    await advance('completed')
+    await advance('completed', 200, 'admin')
+    const closed = await life(projectId, 'admin')
+    assert.equal(closed.canAdvance, false)
+    assert.equal(closed.canWrite, false)
+    assert.equal(closed.gate.next, null)
+    await advance('completed', 400, 'admin')
     assert.equal((await life()).records.length, 0)
   })
   await test('a failed audit atomically rolls back record and attachment changes', async () => {

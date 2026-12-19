@@ -176,7 +176,7 @@ export function NpiLifecycle({
       if (!keepOpen) setEdit(null)
       setNotice(
         action === 'record'
-          ? '记录已保存。需要时可继续补充，阶段由负责人单独推进。'
+          ? '记录已保存。项目负责人或管理员可另行推进阶段。'
           : '记录已作废，原文与附件仍保留。',
       )
       return true
@@ -263,7 +263,7 @@ export function NpiLifecycle({
       <div className="npi-lifecycle-heading">
         <div>
           <h2>项目流程</h2>
-          <p>负责人按实际进展推进阶段，过程记录按需补充。</p>
+          <p>项目负责人或管理员可按实际进展推进阶段。</p>
         </div>
         <button className="npi-button secondary" onClick={onGuides}>
           <FileText size={16} />
@@ -308,11 +308,13 @@ export function NpiLifecycle({
               <h3>{stageLabels[project.currentNpiStage]}</h3>
               <p>记录、历史结论和附件均不作为推进条件。</p>
               <p className="npi-muted">
-                {data.canWrite
-                  ? '确认实际工作进展后，点击右侧按钮按顺序推进。'
-                  : project.currentNpiStage === 'completed'
-                    ? '项目已结项，记录与资料只读保留。'
-                    : '阶段推进与记录维护由当前项目负责人操作。'}
+                {project.currentNpiStage === 'completed'
+                  ? '项目已结项，记录与资料只读保留。'
+                  : !data.canAdvance
+                    ? '当前账号仅可查看项目流程。'
+                    : data.canWrite
+                      ? '请按实际进展确认下一阶段，过程记录按需补充。'
+                      : '你可以管理员身份推进阶段。过程记录及附件由项目负责人维护。'}
               </p>
             </div>
             <div className="npi-lifecycle-gate">
@@ -339,11 +341,11 @@ export function NpiLifecycle({
               ) : (
                 <p>
                   {data.gate.next
-                    ? '由负责人确认后推进；交付、BOM 和问题检查继续保留。'
+                    ? '推进前请核对实际进展，系统会记录操作人和时间。'
                     : '可查阅各阶段的文字记录、照片及附件。'}
                 </p>
               )}
-              {data.canWrite && data.gate.next && (
+              {data.canAdvance && data.gate.next && (
                 <button
                   className="npi-button"
                   disabled={!!blockers.length}

@@ -157,7 +157,9 @@ export function NpiGuides({ api, role }: { api: Api; role: string }) {
             <div>
               <span className="npi-guide-kicker">统一流程要求</span>
               <h2>设计部新品跟踪管理程序</h2>
-              <p>职责、阶段推进与记录规则；具体操作请配合下方 SOP 使用。</p>
+              <p>
+                项目负责人和管理员均可推进阶段。过程记录及附件由项目负责人维护。
+              </p>
             </div>
             <button
               className="npi-button secondary"
@@ -218,6 +220,8 @@ export function NpiGuides({ api, role }: { api: Api; role: string }) {
               <h2>{guide.title}</h2>
               <p>
                 {guide.edition} 版 · {guide.appliesTo}
+                {guide.id === 'stages' &&
+                  ' · 管理员也可推进阶段，过程记录仍由项目负责人维护。'}
               </p>
             </div>
             {downloads(guide)}

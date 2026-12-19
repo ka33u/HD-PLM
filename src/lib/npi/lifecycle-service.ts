@@ -22,14 +22,26 @@ import type { Actor } from './service'
 import type { TransactionClient } from '../db'
 type Project = typeof s.npiProjects.$inferSelect
 type Run = TransactionClient | typeof db
-export function requireLifecycleOwner(actor: Actor, p: Project) {
-  if (
-    actor.id !== p.technicalOwnerId ||
-    !['technical', 'admin'].includes(actor.role)
+function isLifecycleOwner(actor: Actor, p: Project) {
+  return (
+    actor.id === p.technicalOwnerId &&
+    (actor.role === 'technical' || actor.role === 'admin')
   )
+}
+
+// Administrators may advance any active project. Records and their files stay owner-only.
+export function canAdvanceStage(actor: Actor, p: Project) {
+  return (
+    p.currentNpiStage !== 'completed' &&
+    (actor.role === 'admin' || isLifecycleOwner(actor, p))
+  )
+}
+
+export function requireLifecycleOwner(actor: Actor, p: Project) {
+  if (!isLifecycleOwner(actor, p))
     throw new NpiError(
       'NPI_PERMISSION_DENIED',
-      '阶段推进与过程记录由本项目负责人操作，主管和其他成员可查看',
+      '仅当前项目负责人可以维护过程记录和附件',
       403,
     )
 }
@@ -117,9 +129,8 @@ export async function getLifecycle(userId: string, projectId: string) {
         projectId,
         projectVersion: p.version,
         canWrite:
-          actor.id === p.technicalOwnerId &&
-          ['technical', 'admin'].includes(actor.role) &&
-          p.currentNpiStage !== 'completed',
+          isLifecycleOwner(actor, p) && p.currentNpiStage !== 'completed',
+        canAdvance: canAdvanceStage(actor, p),
         gate: await lifecycleGate(tx, p),
         records: records.map(({ record, author }) => ({
           ...record,

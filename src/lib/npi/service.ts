@@ -1,8 +1,5 @@
 import { lifecycleSummary } from './lifecycle'
-import {
-  requireLifecycleGate,
-  requireLifecycleOwner,
-} from './lifecycle-service'
+import { requireLifecycleGate, canAdvanceStage } from './lifecycle-service'
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { listMotorTypes, validateMotorType } from './motor-types'
 import { ensureBomDeliveryTasks } from './delivery-tasks'
@@ -1745,8 +1742,13 @@ export async function changeStage(
   return db.transaction(async (tx) => {
     const a = await getActor(userId, tx, true),
       p = await loadProject(tx, id, a, true)
+    if (!canAdvanceStage(a, p))
+      throw new NpiError(
+        'NPI_PERMISSION_DENIED',
+        '仅项目负责人或管理员可以推进阶段',
+        403,
+      )
     versionCheck(p.version, input.expectedVersion)
-    requireLifecycleOwner(a, p)
     const next = input.currentNpiStage as NpiStage
     if (stages.indexOf(next) !== stages.indexOf(p.currentNpiStage) + 1)
       throw new NpiError('INVALID_STATE_TRANSITION', '请按六阶段顺序推进', 400)
