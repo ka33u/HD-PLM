@@ -2,12 +2,15 @@ import { useEffect, useState } from 'react'
 // This alias and main.tsx's relative import intentionally resolve to one module.
 import { request, useAccount } from '@/lib/auth/context'
 import { NpiWorkspace } from './components/npi/NpiWorkspace'
-import { AccountManager } from './components/accounts/AccountManager'
+import { lazyPanel } from './components/ui/LazyPanel'
 import { FirstRunSetup } from './components/accounts/FirstRunSetup'
 import { Register } from './components/accounts/Register'
 import type { FormEvent } from 'react'
 import { loginReturnTo } from './lib/auth/return-to'
 
+const AccountManager = lazyPanel(() =>
+  import('./components/accounts/AccountManager').then((m) => m.AccountManager),
+)
 function Login() {
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false)

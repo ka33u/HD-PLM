@@ -50,6 +50,7 @@ export function NpiQualityWorkbench({
     [error, setError] = useState(''),
     [loaded, setLoaded] = useState(false)
   useEffect(() => {
+    if (projectId) return
     let active = true
     setError('')
     setLoaded(false)
@@ -148,10 +149,14 @@ export function NpiQualityNotice({
   projectId: string
   onOpen: () => void
 }) {
-  const [data, setData] = useState<QualityDetail | null>(null)
+  const [data, setData] = useState<Pick<QualityDetail, 'openCount'> | null>(
+    null,
+  )
   useEffect(() => {
     let active = true
-    void api<QualityDetail>(`/quality/projects/${projectId}`)
+    void api<Pick<QualityDetail, 'openCount'>>(
+      `/quality/projects/${projectId}/reminder`,
+    )
       .then((r) => {
         if (active) setData(r)
       })

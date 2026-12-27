@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { db } from '../db'
 import { projects } from '../db/schema/projects'
 import { users } from '../db/schema/users'
 import * as s from '../db/schema/npi'
+import { compactBomRow } from './bom-display'
 import { getActor, uuidValue } from './service'
 import { NpiError, itemStatus, today } from './domain'
 import { readProjectProfile } from './project-profile'
@@ -15,6 +16,7 @@ export async function projectWorkbench(
   userId: string,
   kind: string,
   projectId?: string,
+  compact = false,
 ) {
   if (!['manufacturing', 'procurement'].includes(kind))
     throw new NpiError('VALIDATION_ERROR', '请选择生产或采购')
@@ -55,73 +57,74 @@ export async function projectWorkbench(
           (ownsWork(actor, p.technicalOwnerId) ||
             ownsWork(actor, p.manufacturingOwnerId)))
       const ids = source.map((p) => p.project.programId)
-      const data = ids.length
+      const day = today()
+      const { npiTrackingItems: t, npiBomItems: b, npiProjects: p } = s
+      const fullIds = source
+        .filter(({ project }) => fullAccess(project))
+        .map(({ project }) => project.programId)
+      const team = [...new Set([actor.id, ...(actor.collaboratorIds || [])])]
+      // Apply the same department scope to both project counts and detail rows.
+      const scope = and(
+        inArray(t.programId, ids),
+        inArray(t.trackingType, types),
+        or(eq(t.trackingEnabled, true), eq(t.affectsKit, true)),
+        fullIds.length === ids.length
+          ? undefined
+          : or(inArray(t.programId, fullIds), inArray(t.ownerId, team)),
+      )
+      // List navigation needs one row per project, never the ERP cells or
+      // per-item descriptions. Old imports count only towards review.
+      const current = sql`(${b.importId} is null or ${b.importId} is not distinct from ${p.activeBomImportId})`
+      const open = sql`${current} and ${t.actualCompleteDate} is null`
+      const grouped = ids.length
         ? await tx
             .select({
-              item: s.npiTrackingItems,
-              ownerName: users.name,
-              bomRow: s.npiBomItems.row,
-              importId: s.npiBomItems.importId,
-              versionNo: s.npiBomImports.versionNo,
+              programId: t.programId,
+              total: sql<number>`count(*) filter (where ${current})::int`,
+              unfinished: sql<number>`count(*) filter (where ${open})::int`,
+              pending: sql<number>`count(*) filter (where ${open} and ${t.currentCommittedDate} is null)::int`,
+              risk: sql<number>`count(*) filter (where ${open} and (${t.currentCommittedDate} < ${day} or ${t.currentCommittedDate} > ${t.requiredDate}))::int`,
+              review: sql<number>`count(*) filter (where not ${current} and ${t.actualCompleteDate} is null)::int`,
             })
-            .from(s.npiTrackingItems)
-            .innerJoin(users, eq(users.id, s.npiTrackingItems.ownerId))
-            .leftJoin(
-              s.npiBomItems,
-              eq(s.npiBomItems.id, s.npiTrackingItems.bomItemId),
-            )
-            .leftJoin(
-              s.npiBomImports,
-              eq(s.npiBomImports.id, s.npiBomItems.importId),
-            )
-            .where(
-              and(
-                inArray(s.npiTrackingItems.programId, ids),
-                inArray(s.npiTrackingItems.trackingType, types),
-                sql`(${s.npiTrackingItems.trackingEnabled} or ${s.npiTrackingItems.affectsKit})`,
-              ),
-            )
+            .from(t)
+            .innerJoin(p, eq(p.programId, t.programId))
+            .leftJoin(b, eq(b.id, t.bomItemId))
+            .where(scope)
+            .groupBy(t.programId)
         : []
-      const grouped = new Map<string, typeof data>()
-      for (const r of data) {
-        const list = grouped.get(r.item.programId) || []
-        list.push(r)
-        grouped.set(r.item.programId, list)
-      }
-      // Procurement may own a project issue before any parts are assigned.
-      // Keep these projects reachable through the same project-first entry.
+      const counts = new Map(grouped.map((r) => [r.programId, r]))
+      // A procurement issue can be assigned before the first part.
       const assignedIssues =
         actor.role === 'procurement' && ids.length
           ? await tx
-              .select({ programId: s.npiIssues.programId })
+              .select({
+                programId: s.npiIssues.programId,
+                count: sql<number>`count(*)::int`,
+              })
               .from(s.npiIssues)
               .where(
                 and(
                   inArray(s.npiIssues.programId, ids),
-                  inArray(s.npiIssues.ownerId, [
-                    ...new Set([actor.id, ...(actor.collaboratorIds || [])]),
-                  ]),
+                  inArray(s.npiIssues.ownerId, team),
                 ),
               )
+              .groupBy(s.npiIssues.programId)
           : []
-      const issueCounts = new Map<string, number>()
-      for (const issue of assignedIssues)
-        issueCounts.set(
-          issue.programId,
-          (issueCounts.get(issue.programId) || 0) + 1,
-        )
+      const issueCounts = new Map(
+        assignedIssues.map((r) => [r.programId, r.count]),
+      )
       const visible = source.flatMap(({ project: p, record }) => {
         const full = fullAccess(p)
-        const tasks = (grouped.get(p.programId) || []).filter(
-          (r) => full || ownsWork(actor, r.item.ownerId),
-        )
+        const tasks = counts.get(p.programId)
         const issueCount = issueCounts.get(p.programId) || 0
-        if (!full && !tasks.length && !issueCount) return []
-        // Empty procurement projects remain useful for managers preparing assignments.
-        const current = tasks.filter(
-          (r) => !r.importId || r.importId === p.activeBomImportId,
-        )
-        const unfinished = current.filter((r) => !r.item.actualCompleteDate)
+        if (!full && !tasks && !issueCount) return []
+        const {
+          total = 0,
+          unfinished = 0,
+          pending = 0,
+          risk = 0,
+          review = 0,
+        } = tasks || {}
         const profile = readProjectProfile(record)
         return [
           {
@@ -140,20 +143,12 @@ export async function projectWorkbench(
             scoped: !full,
             counts: {
               issues: issueCount,
-              total: current.length,
-              unfinished: unfinished.length,
-              pending: unfinished.filter((r) => !r.item.currentCommittedDate)
-                .length,
-              completed: current.length - unfinished.length,
-              risk: unfinished.filter((r) =>
-                ['risk', 'overdue'].includes(itemStatus(r.item)),
-              ).length,
-              review: tasks.filter(
-                (r) =>
-                  r.importId &&
-                  r.importId !== p.activeBomImportId &&
-                  !r.item.actualCompleteDate,
-              ).length,
+              total,
+              unfinished,
+              pending,
+              completed: total - unfinished,
+              risk,
+              review,
             },
           },
         ]
@@ -167,33 +162,45 @@ export async function projectWorkbench(
           '项目不存在、已删除或未向你分配任务',
           404,
         )
+      const detail = selected
+        ? await tx
+            .select({
+              item: t,
+              ownerName: users.name,
+              materialCode: b.materialCode,
+              rowNo: sql<number | null>`(${b.row}->>'rowNo')::int`,
+              importId: b.importId,
+              versionNo: s.npiBomImports.versionNo,
+            })
+            .from(t)
+            .innerJoin(users, eq(users.id, t.ownerId))
+            .leftJoin(b, eq(b.id, t.bomItemId))
+            .leftJoin(s.npiBomImports, eq(s.npiBomImports.id, b.importId))
+            .where(scope)
+        : []
       const items: NpiTracking[] = selected
-        ? (grouped.get(selected.id) || [])
-            .filter(
-              (r) => selected.canOpenProject || ownsWork(actor, r.item.ownerId),
-            )
-            .map((r) => ({
-              ...r.item,
-              motorCode:
-                r.item.sourceType === 'WHOLE_MACHINE' ? selected.motorCode : '',
-              ownerName: r.ownerName || '未命名',
-              status: itemStatus(r.item),
-              currentNpiStage: selected.currentNpiStage,
-              bomReference:
-                r.bomRow && r.versionNo
-                  ? {
-                      materialCode: r.bomRow.materialCode,
-                      rowNo: r.bomRow.rowNo,
-                      versionNo: r.versionNo,
-                      current: r.importId === selected.activeBomImportId,
-                    }
-                  : null,
-            }))
+        ? detail.map((r) => ({
+            ...r.item,
+            motorCode:
+              r.item.sourceType === 'WHOLE_MACHINE' ? selected.motorCode : '',
+            ownerName: r.ownerName || '未命名',
+            status: itemStatus(r.item, day),
+            currentNpiStage: selected.currentNpiStage,
+            bomReference:
+              r.materialCode !== null && r.rowNo !== null && r.versionNo
+                ? {
+                    materialCode: r.materialCode,
+                    rowNo: r.rowNo,
+                    versionNo: r.versionNo,
+                    current: r.importId === selected.activeBomImportId,
+                  }
+                : null,
+          }))
         : []
       let rows: BomRow[] = selected?.activeBomImportId
         ? (
             await tx
-              .select({ row: s.npiBomItems.row })
+              .select({ row: compact ? compactBomRow : s.npiBomItems.row })
               .from(s.npiBomItems)
               .where(eq(s.npiBomItems.importId, selected.activeBomImportId))
           )
@@ -229,7 +236,7 @@ export async function projectWorkbench(
       }
       return {
         actorId: actor.id,
-        today: today(),
+        today: day,
         projects: visible,
         project: selected || null,
         items,

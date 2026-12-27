@@ -6,6 +6,7 @@ import {
 } from '../../lib/npi/process-service'
 import {
   qualityProjects,
+  qualityReminder,
   qualityDetail,
   qualityHistory,
   saveQuality,
@@ -235,6 +236,9 @@ app.get('/process/records/:id/history', async (c) =>
 app.get('/quality/projects', async (c) =>
   c.json(await qualityProjects(c.get('userId'))),
 )
+app.get('/quality/projects/:id/reminder', async (c) =>
+  c.json(await qualityReminder(c.get('userId'), c.req.param('id'))),
+)
 app.get('/quality/projects/:id', async (c) =>
   c.json(await qualityDetail(c.get('userId'), c.req.param('id'))),
 )
@@ -247,10 +251,27 @@ app.get('/quality/records/:id/history', async (c) =>
   c.json(await qualityHistory(c.get('userId'), c.req.param('id'))),
 )
 app.get('/meta', async (c) => c.json(await npi.metadata(c.get('userId'))))
-app.get('/dashboard', async (c) => c.json(await npi.dashboard(c.get('userId'))))
-app.get('/projects', async (c) => c.json(await npi.dashboard(c.get('userId'))))
+app.get('/dashboard', async (c) =>
+  c.json(
+    await npi.dashboard(c.get('userId'), {
+      include: c.req.query('include'),
+      ids: c.req.query('ids'),
+    }),
+  ),
+)
+app.get('/projects', async (c) =>
+  c.json(
+    await npi.dashboard(c.get('userId'), {
+      include: c.req.query('include'),
+      ids: c.req.query('ids'),
+    }),
+  ),
+)
 app.post('/projects', async (c) =>
   c.json(await npi.createProject(c.get('userId'), await c.req.json()), 201),
+)
+app.get('/projects/:id/promise-history', async (c) =>
+  c.json(await npi.projectPromiseHistory(c.get('userId'), c.req.param('id'))),
 )
 app.get('/projects/:id/events', async (c) =>
   c.json(
@@ -258,7 +279,13 @@ app.get('/projects/:id/events', async (c) =>
   ),
 )
 app.get('/projects/:id', async (c) =>
-  c.json(await npi.projectDetail(c.get('userId'), c.req.param('id'))),
+  c.json(
+    await npi.projectDetail(
+      c.get('userId'),
+      c.req.param('id'),
+      c.req.query('view') === 'workspace',
+    ),
+  ),
 )
 app.post('/projects/:id/inheritance-preview', async (c) =>
   c.json(
@@ -336,7 +363,9 @@ app.patch('/projects/:id/stage', async (c) =>
   ),
 )
 app.get('/projects/:id/kit-status', async (c) =>
-  c.json((await npi.projectDetail(c.get('userId'), c.req.param('id'))).kit),
+  c.json(
+    (await npi.projectDetail(c.get('userId'), c.req.param('id'), true)).kit,
+  ),
 )
 app.put('/projects/:id/manufacturing-plan', async (c) =>
   c.json(
@@ -375,6 +404,7 @@ app.get('/workbench/projects', async (c) =>
       c.get('userId'),
       c.req.query('kind') || '',
       c.req.query('projectId'),
+      c.req.query('format') === 'compact',
     ),
   ),
 )
@@ -427,7 +457,12 @@ app.get('/workbench/materials', async (c) =>
   c.json(await npi.assignedMaterials(c.get('userId'))),
 )
 app.get('/workbench/manufacturing', async (c) =>
-  c.json(await npi.dashboard(c.get('userId'))),
+  c.json(
+    await npi.dashboard(c.get('userId'), {
+      include: c.req.query('include'),
+      ids: c.req.query('ids'),
+    }),
+  ),
 )
 app.post('/projects/:id/bom/import-preview', async (c) => {
   const body = await c.req.formData(),
@@ -521,6 +556,7 @@ app.get('/projects/:id/bom/tree', async (c) => {
       c.req.param('id'),
       c.req.query('importId'),
       values[0] === 'true',
+      c.req.query('format') === 'compact' ? 'compact' : 'tree',
     ),
   )
 })

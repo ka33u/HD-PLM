@@ -298,7 +298,7 @@ export function NpiPreparationBoard({
     [arrival, setArrival] = useState<ArrivalWindow>('all')
   const start = useRef<HTMLDivElement>(null)
   const all = dashboard.projects.flatMap((project) =>
-    project.items
+    (project.items || [])
       .filter(
         (i) =>
           i.trackingType === 'purchase' && (i.trackingEnabled || i.affectsKit),

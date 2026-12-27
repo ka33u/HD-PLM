@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { NpiPagination, usePagination } from './NpiPagination'
 import type { NpiDashboard } from '../../lib/npi/service'
 
@@ -45,13 +45,37 @@ export function NpiActivity({
     }),
     [dashboard.todayActivity, query],
   )
+  const [detail, setDetail] = useState<NpiDashboard | null>(null)
+  const [error, setError] = useState(false)
+  useEffect(() => {
+    if (!showChanges || dashboard.projects.every((p) => p.items)) return
+    let active = true
+    setDetail(null)
+    setError(false)
+    void fetch('/api/v1/npi/dashboard?include=items')
+      .then(async (r) => {
+        if (!r.ok) throw new Error()
+        const data: NpiDashboard = await r.json()
+        if (active) setDetail(data)
+      })
+      .catch(() => {
+        if (active) setError(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [dashboard, showChanges])
+  const itemsById = useMemo(
+    () => new Map(detail?.projects.map((p) => [p.id, p.items])),
+    [detail],
+  )
   const tasks = useMemo(
     () =>
       !showChanges
         ? []
         : dashboard.projects
             .flatMap((p) =>
-              p.items
+              (p.items || itemsById.get(p.id) || [])
                 .filter(
                   (i) =>
                     i.changeCount >= minimum &&
@@ -71,7 +95,14 @@ export function NpiActivity({
                 a.requiredDate.localeCompare(b.requiredDate) ||
                 a.id.localeCompare(b.id),
             ),
-    [dashboard.projects, minimum, includeHistory, query, showChanges],
+    [
+      dashboard.projects,
+      minimum,
+      includeHistory,
+      query,
+      showChanges,
+      itemsById,
+    ],
   )
   const rows = useMemo(
     () =>
@@ -197,6 +228,7 @@ export function NpiActivity({
           <div className="npi-panel-title">
             <div>
               <h2>承诺改期任务</h2>
+              {error && <p role="alert">改期任务加载失败，请刷新重试。</p>}
               <p>累计改期次数不含首次回复；保留原任务编号与历史。</p>
             </div>
           </div>

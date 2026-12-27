@@ -167,14 +167,18 @@ export function kitStatus(
       i.trackingType !== 'assembly',
   )
   const pending = relevant.filter((i) => !i.currentCommittedDate)
-  const candidates = relevant
-    .filter((i) => i.currentCommittedDate)
-    .sort(
-      (a, b) =>
-        b.currentCommittedDate!.localeCompare(a.currentCommittedDate!) ||
-        a.id.localeCompare(b.id),
+  // Resolve date ties deterministically without sorting every outstanding part.
+  let latest: DatedItem | undefined
+  for (const item of relevant) {
+    if (!item.currentCommittedDate) continue
+    if (
+      !latest ||
+      item.currentCommittedDate > latest.currentCommittedDate! ||
+      (item.currentCommittedDate === latest.currentCommittedDate &&
+        item.id.localeCompare(latest.id) < 0)
     )
-  const latest = candidates[0]
+      latest = item
+  }
   const predictedKitDate = latest?.currentCommittedDate ?? null
   const alerts: Array<{ code: string; message: string }> = []
   if (pending.length)

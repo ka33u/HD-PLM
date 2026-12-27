@@ -95,15 +95,34 @@ export function todayActivity(
       (a, b) =>
         new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
     )
+  function byObject<T extends { objectId: string }>(rows: T[]) {
+    const map = new Map<string, T[]>()
+    for (const row of rows) {
+      const group = map.get(row.objectId)
+      if (group) group.push(row)
+      else map.set(row.objectId, [row])
+    }
+    return map
+  }
+  const eventsByItem = byObject(orderedEvents)
   for (const p of projects) {
-    const projectEvents = orderedEvents.filter((e) => e.programId === p.id)
     const histories = p.history
       .filter((h) => inDay(h.changedAt))
       .sort(
         (a, b) =>
           new Date(a.changedAt).getTime() - new Date(b.changedAt).getTime(),
       )
+    const historyByItem = byObject(histories)
     for (const item of p.items) {
+      const itemHistory = historyByItem.get(item.id) || []
+      const itemEvents =
+        eventsByItem.get(item.id)?.filter((e) => e.programId === p.id) || []
+      if (
+        !itemHistory.length &&
+        !itemEvents.length &&
+        itemStatus(item, day) !== 'overdue'
+      )
+        continue
       const context: Context = {
         projectId: p.id,
         projectName: p.name,
@@ -113,8 +132,6 @@ export function todayActivity(
         ownerName: item.ownerName || '未命名',
         requiredDate: item.requiredDate,
       }
-      const itemHistory = histories.filter((h) => h.objectId === item.id)
-      const itemEvents = projectEvents.filter((e) => e.objectId === item.id)
       for (const h of itemHistory)
         if (h.oldCommittedDate && h.oldCommittedDate !== h.newCommittedDate)
           promiseChanges.push({

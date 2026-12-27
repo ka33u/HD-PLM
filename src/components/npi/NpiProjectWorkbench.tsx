@@ -85,7 +85,7 @@ export function NpiProjectWorkbench({
     setLoading(true)
     setError('')
     void api<ProjectWorkbench>(
-      `/workbench/projects?kind=${kind}${projectId ? `&projectId=${projectId}` : ''}`,
+      `/workbench/projects?kind=${kind}${projectId ? `&projectId=${projectId}&format=compact` : ''}`,
     )
       .then((next) => {
         if (request !== generation.current) return

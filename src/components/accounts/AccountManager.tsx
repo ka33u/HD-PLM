@@ -57,10 +57,12 @@ const actions: Record<string, string> = {
 }
 export function AccountManager({
   embedded = false,
+  readAccounts = request,
   revision = 0,
   onChanged,
 }: {
   embedded?: boolean
+  readAccounts?: <T>(path: string) => Promise<T>
   revision?: number
   onChanged?: () => void | Promise<void>
 }) {
@@ -84,9 +86,9 @@ export function AccountManager({
     setLoading(true)
     try {
       const [a, e, d] = await Promise.all([
-        request<{ accounts: Account[] }>('/api/accounts'),
-        request<{ events: Audit[] }>('/api/accounts/history'),
-        request<{ departments: RegistrationDepartment[] }>(
+        readAccounts<{ accounts: Account[] }>('/api/accounts'),
+        readAccounts<{ events: Audit[] }>('/api/accounts/history'),
+        readAccounts<{ departments: RegistrationDepartment[] }>(
           '/api/auth/register',
         ),
       ])
@@ -99,7 +101,7 @@ export function AccountManager({
   }
   useEffect(() => {
     if (user?.role === 'admin') void refresh().catch((e) => setError(e.message))
-  }, [user?.id, revision])
+  }, [user?.id, revision, readAccounts])
   const people = useMemo(
     () =>
       accounts.filter(

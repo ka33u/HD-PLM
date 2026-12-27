@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { CellValue, Fill, Worksheet } from 'exceljs'
-import { isDeliveryTask } from '../../lib/npi/project-progress'
+import type { NpiDashboard } from '../../lib/npi/service'
+import {
+  isDeliveryTask,
+  summarizeProject,
+} from '../../lib/npi/project-progress'
 import type { ProjectSummary } from '../../lib/npi/project-progress'
 import { trackingMaterialCode } from '../../lib/npi/tracking-reference'
 import { stageLabels, stateLabels } from './navigation'
@@ -258,6 +262,7 @@ export async function buildProjectWorkbook(
         交付进度: percent === 100 ? 'completed' : late ? 'overdue' : 'design',
       },
     )
+    if (!p.items) throw new Error('交付明细缺失')
     for (const i of p.items) {
       const ref = i.bomReference
       if (
@@ -314,7 +319,43 @@ export async function downloadProjects(
   scope: string,
   single: boolean,
 ) {
-  const book = await buildProjectWorkbook(rows, day, scope)
+  // Re-read the selected scope in batches, keeping the sheet and task rows in sync.
+  // Never silently omit a project that was deleted or reassigned after filtering.
+  const complete: ProjectSummary[] = []
+  for (let offset = 0; offset < rows.length; offset += 50) {
+    const batch = rows.slice(offset, offset + 50)
+    if (batch.every((row) => row.p.items)) {
+      complete.push(...batch)
+      continue
+    }
+    const ids = batch.map((row) => row.p.id).join(',')
+    const response = await fetch(
+      '/api/v1/npi/dashboard?include=items&ids=' + ids,
+    )
+    if (!response.ok) throw new Error('无法读取导出明细')
+    const data: NpiDashboard = await response.json()
+    const current = new Map(data.projects.map((p) => [p.id, p]))
+    for (const row of batch) {
+      const next = current.get(row.p.id)
+      if (
+        !next?.items ||
+        next.technicalOwnerId !== row.p.technicalOwnerId ||
+        next.manufacturingOwnerId !== row.p.manufacturingOwnerId
+      )
+        throw new Error('项目或权限已变更，请刷新后重试')
+      complete.push(
+        summarizeProject(
+          next,
+          new Map([
+            [next.technicalOwnerId, row.owner],
+            [next.manufacturingOwnerId, row.manufacturingOwner],
+          ]),
+          day,
+        ),
+      )
+    }
+  }
+  const book = await buildProjectWorkbook(complete, day, scope)
   const bytes = await book.xlsx.writeBuffer()
   const url = URL.createObjectURL(
     new Blob([new Uint8Array(bytes)], {

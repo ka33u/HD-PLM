@@ -43,6 +43,7 @@ export function matchesMaterialSearch(
   dateField: MaterialDateField = 'currentCommittedDate',
 ) {
   const keyword = query.trim().toLowerCase()
+  if (!keyword) return true
   const parsed = parseDateQuery(keyword)
   if (!parsed || dateField === 'text')
     return fields.join(' ').toLowerCase().includes(keyword)

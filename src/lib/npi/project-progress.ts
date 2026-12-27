@@ -2,8 +2,33 @@
 import { projectCompletion } from './project-dashboard'
 import type { NpiDashboard } from './service'
 
-export type ProgressProject = NpiDashboard['projects'][number]
-type Task = ProgressProject['items'][number]
+type BoardRow = NpiDashboard['projects'][number]
+type Derived = 'completion' | 'delivery' | 'todoCount' | 'todos'
+export type ProgressProject = Omit<BoardRow, Derived> &
+  Partial<Pick<BoardRow, Derived>>
+type Task = {
+  id: string
+  name: string
+  sourceType: string
+  ownerId: string
+  ownerName: string
+  trackingEnabled: boolean
+  affectsKit: boolean
+  requiredDate: string
+  actualCompleteDate: string | null
+  currentCommittedDate: string | null
+  status: string
+}
+type Focus = Pick<
+  Task,
+  | 'id'
+  | 'name'
+  | 'ownerName'
+  | 'requiredDate'
+  | 'currentCommittedDate'
+  | 'status'
+>
+
 export type ProjectPeople = ReadonlyMap<string, string>
 export type ProjectAction = {
   label: string
@@ -29,7 +54,7 @@ export function deliveryPercent(done: number, total: number) {
 
 function followUp(
   p: ProgressProject,
-  items: Task[],
+  delivery: ReturnType<typeof deliveryStats>,
   owner: string,
   day: string,
 ): ProjectAction {
@@ -77,23 +102,7 @@ function followUp(
       detail: '待跟进 ' + tracking.open + ' 项',
       tab: 'process',
     }
-  const priorities: Record<string, number> = {
-    overdue: 0,
-    risk: 1,
-    pending_reply: 2,
-  }
-  let focus: Task | undefined
-  for (const item of items) {
-    if (item.actualCompleteDate || !(item.status in priorities)) continue
-    if (
-      !focus ||
-      priorities[item.status]! < priorities[focus.status]! ||
-      (item.status === focus.status &&
-        (item.currentCommittedDate || item.requiredDate) <
-          (focus.currentCommittedDate || focus.requiredDate))
-    )
-      focus = item
-  }
+  const { focus, unfinished } = delivery
   if (focus) {
     const note =
       focus.status === 'overdue'
@@ -130,13 +139,59 @@ function followUp(
   if (!p.activeBomImportId && p.currentNpiStage === 'design')
     return { label: '待导入 BOM', detail: owner, tab: 'bom' }
   return {
-    label: items.some((i) => !i.actualCompleteDate)
-      ? '跟进交付任务'
-      : '查看项目流程',
+    label: unfinished ? '跟进交付任务' : '查看项目流程',
     detail: owner,
-    tab: items.some((i) => !i.actualCompleteDate)
-      ? 'manufacturing'
-      : 'overview',
+    tab: unfinished ? 'manufacturing' : 'overview',
+  }
+}
+
+export function deliveryStats(
+  items: Task[],
+  untracked: number,
+  manufacturingOwnerId: string,
+) {
+  let done = 0,
+    pending = 0,
+    late = 0
+  for (const item of items) {
+    if (item.actualCompleteDate) done++
+    else if (!item.currentCommittedDate) pending++
+    if (item.status === 'overdue') late++
+  }
+  const priorities: Record<string, number> = {
+    overdue: 0,
+    risk: 1,
+    pending_reply: 2,
+  }
+  let focus: Task | undefined
+  for (const item of items) {
+    if (item.actualCompleteDate || !(item.status in priorities)) continue
+    if (
+      !focus ||
+      priorities[item.status]! < priorities[focus.status]! ||
+      (item.status === focus.status &&
+        (item.currentCommittedDate || item.requiredDate) <
+          (focus.currentCommittedDate || focus.requiredDate))
+    )
+      focus = item
+  }
+  const current: Focus | undefined = focus && {
+    id: focus.id,
+    name: focus.name,
+    ownerName: focus.ownerName,
+    requiredDate: focus.requiredDate,
+    currentCommittedDate: focus.currentCommittedDate,
+    status: focus.status,
+  }
+  return {
+    done,
+    total: items.length + untracked,
+    pending,
+    late,
+    unfinished: done < items.length,
+    focus: current,
+    manufacturer: items.find((i) => i.ownerId === manufacturingOwnerId)
+      ?.ownerName,
   }
 }
 
@@ -146,20 +201,20 @@ export function summarizeProject(
   day: string,
 ) {
   const owner = people.get(p.technicalOwnerId) || '未找到负责人'
+  const delivery =
+    p.delivery ??
+    deliveryStats(
+      (p.items || []).filter(
+        (i) => isDeliveryTask(i) && i.bomReference?.current !== false,
+      ),
+      p.untrackedBomCount,
+      p.manufacturingOwnerId,
+    )
   const manufacturingOwner =
     people.get(p.manufacturingOwnerId) ||
-    p.items.find((i) => i.ownerId === p.manufacturingOwnerId)?.ownerName ||
+    delivery.manufacturer ||
     '未找到负责人'
-  const current = p.items.filter(
-    (i) => isDeliveryTask(i) && i.bomReference?.current !== false,
-  )
-  const done = current.filter((i) => i.actualCompleteDate).length
-  // A changed BOM row can be waiting for reassignment while its predecessor still exists.
-  const total = current.length + p.untrackedBomCount
-  const pending = current.filter(
-    (i) => !i.actualCompleteDate && !i.currentCommittedDate,
-  ).length
-  const late = current.filter((i) => i.status === 'overdue').length
+  const { done, total, pending, late } = delivery
   const completion = projectCompletion(p)
   const days = daysBetween(day, p.prototypeRequiredDate)
   const due = completion.actualDate
@@ -187,7 +242,7 @@ export function summarizeProject(
     completion,
     days,
     due,
-    action: followUp(p, current, owner, day),
+    action: followUp(p, delivery, owner, day),
   }
 }
 export type ProjectSummary = ReturnType<typeof summarizeProject>

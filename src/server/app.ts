@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { compressNpiJson, logSlowRequests } from './http-performance'
 import { bodyLimit } from 'hono/body-limit'
 import { sql } from 'drizzle-orm'
 import manifest from '../../package.json' with { type: 'json' }
@@ -9,6 +10,8 @@ import accounts from './routes/accounts'
 import npi from './routes/npi'
 
 export const app = new Hono()
+app.use('*', logSlowRequests())
+app.use('/api/v1/npi/*', compressNpiJson)
 app.use(
   '/api/*',
   bodyLimit({

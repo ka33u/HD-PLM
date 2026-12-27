@@ -436,8 +436,9 @@ try {
     assert.equal(created.profile.orderQuantity, '24')
     assert.equal(created.profile.motorType, '高效防爆电机')
     assert.equal(
-      created.items.find((i: any) => i.sourceType === 'WHOLE_MACHINE')
-        .motorCode,
+      (await f.detail(created.id)).items.find(
+        (i: any) => i.sourceType === 'WHOLE_MACHINE',
+      ).motorCode,
       'MOTOR-UI-NEW',
     )
     await p.context().close()

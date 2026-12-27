@@ -23,6 +23,30 @@ export function NpiProjectHistory({
   const [query, setQuery] = useState(''),
     [kind, setKind] = useState('all'),
     [order, setOrder] = useState('newest')
+  const [history, setHistory] = useState(project.history)
+  const [historyError, setHistoryError] = useState(false)
+  const [loadingHistory, setLoadingHistory] = useState(true)
+  const [historyAttempt, retryHistory] = useState(0)
+  useEffect(() => {
+    let active = true
+    setHistoryError(false)
+    setLoadingHistory(true)
+    void api<ProjectDetail['history']>(
+      `/projects/${project.id}/promise-history`,
+    )
+      .then((result) => {
+        if (active) setHistory(result)
+      })
+      .catch(() => {
+        if (active) setHistoryError(true)
+      })
+      .finally(() => {
+        if (active) setLoadingHistory(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [api, project, historyAttempt])
   const promiseStart = useRef<HTMLDivElement>(null)
   const itemMap = useMemo(
     () => new Map(project.items.map((i) => [i.id, i])),
@@ -30,7 +54,7 @@ export function NpiProjectHistory({
   )
   const promises = useMemo(() => {
     const q = query.trim().toLocaleLowerCase()
-    const filtered = project.history.filter((h) => {
+    const filtered = history.filter((h) => {
       const item = itemMap.get(h.objectId),
         first = !h.oldCommittedDate
       return (
@@ -55,7 +79,7 @@ export function NpiProjectHistory({
     })
     // The service orders by full database timestamps; do not reorder millisecond ties in the browser.
     return order === 'newest' ? filtered.reverse() : filtered
-  }, [project.history, itemMap, query, kind, order])
+  }, [history, itemMap, query, kind, order])
   const pagination = usePagination(promises, 25, promiseStart)
   const [draft, setDraft] = useState(initialFilter),
     [filter, setFilter] = useState(initialFilter)
@@ -67,7 +91,7 @@ export function NpiProjectHistory({
     filter,
     before,
     revision,
-    project.events.map((event) => event.id),
+    project.version,
   ])
   const [result, setResult] = useState<{
     key: string
@@ -102,7 +126,7 @@ export function NpiProjectHistory({
     return () => {
       active = false
     }
-  }, [api, requestKey, project.id, filter, before])
+  }, [api, requestKey, project, filter, before])
   const newest = () => {
     setBefore(null)
     setStack([])
@@ -193,7 +217,7 @@ export function NpiProjectHistory({
             <p>首次承诺和每次改期均保留；可按物料、回复人、日期或原因查找。</p>
           </div>
           <span>
-            符合条件 {promises.length} 条 · 项目共 {project.history.length} 条
+            符合条件 {promises.length} 条 · 项目共 {history.length} 条
           </span>
         </div>
         <div className="npi-module-filters">
@@ -252,9 +276,21 @@ export function NpiProjectHistory({
               </div>
             </article>
           ))}
-          {!promises.length && (
+          {loadingHistory && <p role="status">正在读取承诺历史…</p>}
+          {historyError && (
+            <p role="alert">
+              未能更新承诺历史。
+              <button
+                className="npi-project-link"
+                onClick={() => retryHistory((n) => n + 1)}
+              >
+                重试
+              </button>
+            </p>
+          )}
+          {!loadingHistory && !historyError && !promises.length && (
             <p className="npi-list-summary">
-              {project.history.length
+              {history.length
                 ? '没有符合条件的承诺记录，请调整筛选。'
                 : '暂无承诺记录，制造或采购回复后自动保留。'}
             </p>

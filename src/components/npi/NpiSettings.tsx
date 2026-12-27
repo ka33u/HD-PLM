@@ -16,9 +16,11 @@ export function NpiSettings({
   meta,
   api,
   onTemplate,
+  readAccounts,
   onChanged,
   section = 'all',
 }: {
+  readAccounts?: <T>(path: string) => Promise<T>
   section?: 'all' | 'templates' | 'users'
   meta: NpiMetadata
   api: <T>(path: string, method?: string, data?: unknown) => Promise<T>
@@ -191,6 +193,7 @@ export function NpiSettings({
             }}
           />
           <AccountManager
+            readAccounts={readAccounts}
             embedded
             revision={accountsRevision}
             onChanged={async () => {

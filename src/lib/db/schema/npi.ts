@@ -220,6 +220,7 @@ export const npiTrackingItems = pgTable(
       .on(t.programId)
       .where(sql`${t.sourceType} = 'WHOLE_MACHINE'`),
     index('npi_owner_project').on(t.ownerId, t.programId),
+    index('npi_tracking_program_idx').on(t.programId, t.createdAt, t.name),
   ],
 )
 export const npiPromiseHistory = pgTable(
@@ -243,21 +244,31 @@ export const npiPromiseHistory = pgTable(
       .defaultNow()
       .notNull(),
   },
-  (t) => [index('npi_history_object').on(t.objectId, t.changedAt)],
+  (t) => [
+    index('npi_history_object').on(t.objectId, t.changedAt),
+    index('npi_promise_program_time_idx').on(t.programId, t.changedAt),
+  ],
 )
-export const npiEvents = pgTable('npi_events', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  programId: uuid('program_id').references(() => projects.id, {
-    onDelete: 'cascade',
-  }),
-  objectId: text('object_id').notNull(),
-  action: text('action').notNull(),
-  detail: jsonb('detail').notNull(),
-  actorId: uuid('actor_id')
-    .notNull()
-    .references(() => users.id),
-  createdAt: created(),
-})
+export const npiEvents = pgTable(
+  'npi_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    programId: uuid('program_id').references(() => projects.id, {
+      onDelete: 'cascade',
+    }),
+    objectId: text('object_id').notNull(),
+    action: text('action').notNull(),
+    detail: jsonb('detail').notNull(),
+    actorId: uuid('actor_id')
+      .notNull()
+      .references(() => users.id),
+    createdAt: created(),
+  },
+  (t) => [
+    index('npi_events_program_time_idx').on(t.programId, t.createdAt, t.id),
+    index('npi_events_time_idx').on(t.createdAt),
+  ],
+)
 
 export const npiIssues = pgTable(
   'npi_issues',

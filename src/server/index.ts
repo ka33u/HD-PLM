@@ -1,8 +1,6 @@
 import 'dotenv/config'
-import { readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
 import { serve } from '@hono/node-server'
-import { serveStatic } from '@hono/node-server/serve-static'
+import { clientAssets, spaShell } from './http-performance'
 import { app } from './app'
 import { closeDatabase } from '../lib/db'
 
@@ -13,26 +11,13 @@ app.use('*', async (c, next) => {
   )
   await next()
 })
-app.use('/assets/*', serveStatic({ root: './dist/client' }))
-app.get('*', async (c) => {
-  if (
-    ![
-      '/',
-      '/npi',
-      '/npi/trash',
-      '/login',
-      '/register',
-      '/account',
-      '/accounts',
-    ].includes(c.req.path)
-  )
-    return c.text('页面不存在', 404)
-  try {
-    return c.html(await readFile(resolve('dist/client/index.html'), 'utf8'))
-  } catch {
-    return c.text('请先执行 npm run build，或通过 npm run dev 启动前端', 503)
-  }
-})
+app.get('/assets/*', clientAssets())
+app.on(
+  'GET',
+  ['/', '/npi', '/npi/trash', '/login', '/register', '/account', '/accounts'],
+  spaShell(),
+)
+app.get('*', (c) => c.text('页面不存在', 404))
 const server = serve({
   fetch: app.fetch,
   hostname: process.env.HOST || '127.0.0.1',

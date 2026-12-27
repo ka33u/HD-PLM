@@ -39,17 +39,13 @@ import {
   textValue,
   today,
 } from './domain'
-import {
-  bomDiff,
-  bomLocations,
-  bomTree,
-  defaultTemplate,
-  validateTemplate,
-} from './bom'
+import { bomDiff, bomTree, defaultTemplate, validateTemplate } from './bom'
+import { compactBomRow } from './bom-display'
 import { previewExcel } from './excel'
 import { confirmMother } from './mother-confirmation'
 import { prepareProjectProfile, readProjectProfile } from './project-profile'
-import { dashboardMetrics } from './project-dashboard'
+import { dashboardMetrics, projectCompletion } from './project-dashboard'
+import { deliveryStats, isDeliveryTask } from './project-progress'
 import {
   businessDayRange,
   promiseChangeCounts,
@@ -118,27 +114,33 @@ export async function getActor(
   lock = false,
 ): Promise<Actor> {
   if (lock) await tx.execute(sql`select pg_advisory_xact_lock_shared(73421001)`)
-  const userQuery = tx.select().from(users).where(eq(users.id, userId))
-  const [user] = lock ? await userQuery.for('share') : await userQuery
-  if (!user?.active) return denied()
-  const [mapping] = await tx
-    .select()
-    .from(s.npiUserRoles)
-    .where(eq(s.npiUserRoles.userId, userId))
-  const role = mapping?.role
-  if (!role) return denied()
-  const [department] =
-    mapping?.departmentId && isDepartmentCategory(role)
-      ? await tx
-          .select()
-          .from(s.npiDepartments)
-          .where(
-            and(
-              eq(s.npiDepartments.id, mapping.departmentId),
-              eq(s.npiDepartments.role, role),
-            ),
-          )
-      : []
+  const actorQuery = tx
+    .select({
+      name: users.name,
+      email: users.email,
+      role: s.npiUserRoles.role,
+      department: {
+        id: s.npiDepartments.id,
+        name: s.npiDepartments.name,
+        role: s.npiDepartments.role,
+      },
+    })
+    .from(users)
+    .innerJoin(s.npiUserRoles, eq(s.npiUserRoles.userId, users.id))
+    .leftJoin(
+      s.npiDepartments,
+      and(
+        eq(s.npiDepartments.id, s.npiUserRoles.departmentId),
+        eq(s.npiDepartments.role, s.npiUserRoles.role),
+      ),
+    )
+    .where(and(eq(users.id, userId), eq(users.active, true)))
+  const [user] = lock
+    ? await actorQuery.for('share', { of: users })
+    : await actorQuery
+  if (!user) return denied()
+  const role = user.role
+  const department = isDepartmentCategory(role) ? user.department : null
   const peers =
     department && (role === 'manufacturing' || role === 'procurement')
       ? await tx
@@ -394,46 +396,69 @@ const trackingSelection = {
   > | null>`case when ${s.npiBomItems.id} is null then null else jsonb_build_object('materialCode', ${s.npiBomItems.materialCode}, 'rowNo', ${s.npiBomItems.row}->'rowNo') end`,
   bomVersionNo: s.npiBomImports.versionNo,
 }
-function projectSnapshot(
+function fullItems(
   p: Project,
-  rows: Array<TrackingRow>,
+  rows: TrackingRow[],
   changeCounts: Map<string, number>,
-  issueRows: Array<ProjectIssueRow>,
-  activeRowCount: number,
   motorCode: string,
-  lifecycleRecords: Array<typeof s.npiLifecycleRecords.$inferSelect> = [],
+  day: string,
 ) {
-  const lifecycle = lifecycleSummary(lifecycleRecords, p.currentNpiStage)
-  const items = rows.map(
-    ({ item, ownerName, bomRow, bomVersionNo, bomImportId }) => ({
-      ...item,
-      motorCode: item.sourceType === 'WHOLE_MACHINE' ? motorCode : '',
-      bomReference:
-        bomRow && bomVersionNo
-          ? {
-              materialCode: bomRow.materialCode,
-              rowNo: bomRow.rowNo,
-              versionNo: bomVersionNo,
-              current: bomImportId === p.activeBomImportId,
-            }
-          : null,
-      ownerName: ownerName || '未命名',
-      status: itemStatus(item),
-      changeCount: changeCounts.get(item.id) || 0,
-    }),
-  )
+  return rows.map(({ item, ownerName, bomRow, bomVersionNo, bomImportId }) => ({
+    ...item,
+    motorCode: item.sourceType === 'WHOLE_MACHINE' ? motorCode : '',
+    bomReference:
+      bomRow && bomVersionNo
+        ? {
+            materialCode: bomRow.materialCode,
+            rowNo: bomRow.rowNo,
+            versionNo: bomVersionNo,
+            current: bomImportId === p.activeBomImportId,
+          }
+        : null,
+    ownerName: ownerName || '未命名',
+    status: itemStatus(item, day),
+    changeCount: changeCounts.get(item.id) || 0,
+  }))
+}
+type OverviewItem = Pick<
+  ReturnType<typeof fullItems>[number],
+  | 'id'
+  | 'programId'
+  | 'name'
+  | 'ownerId'
+  | 'ownerName'
+  | 'trackingType'
+  | 'sourceType'
+  | 'trackingEnabled'
+  | 'affectsKit'
+  | 'requiredDate'
+  | 'firstCommittedDate'
+  | 'actualCompleteDate'
+  | 'currentCommittedDate'
+  | 'version'
+  | 'createdAt'
+  | 'status'
+> & { bomReference: { current: boolean } | null }
+function projectIndicators(
+  p: Project,
+  items: OverviewItem[],
+  issueRows: ProjectIssueRow[],
+  activeRowCount: number,
+  lifecycleRecords: Array<typeof s.npiLifecycleRecords.$inferSelect>,
+  day: string,
+) {
+  const lifecycle = lifecycleSummary(lifecycleRecords, p.currentNpiStage, day)
   const kit = kitStatus(
     items,
     p.requiredKitDate,
     items.find((i) => i.sourceType === 'WHOLE_MACHINE')?.currentCommittedDate ??
       null,
-    today(),
+    day,
     p.prototypeRequiredDate,
   )
-  const needsReview = rows.filter(
-    ({ item, bomImportId }) =>
-      bomImportId &&
-      bomImportId !== p.activeBomImportId &&
+  const needsReview = items.filter(
+    (item) =>
+      item.bomReference?.current === false &&
       !item.actualCompleteDate &&
       (item.trackingEnabled || item.affectsKit),
   )
@@ -443,7 +468,7 @@ function projectSnapshot(
       code: 'BOM_REVIEW_PENDING',
       message: `BOM换版后有${bomReviewCount}项旧跟踪待复核，请进入BOM页关联新版或停止旧跟踪`,
     })
-    if (needsReview.some(({ item }) => item.affectsKit))
+    if (needsReview.some((item) => item.affectsKit))
       kit.predictionComplete = false
   }
   const openIssues = issueRows.filter(
@@ -452,9 +477,7 @@ function projectSnapshot(
   const criticalIssueCount = openIssues.filter(
     (i) => i.severity === 'Critical',
   ).length
-  const overdueIssueCount = openIssues.filter(
-    (i) => i.targetDate < today(),
-  ).length
+  const overdueIssueCount = openIssues.filter((i) => i.targetDate < day).length
   if (criticalIssueCount)
     kit.alerts.push({
       code: 'CRITICAL_ISSUE_OPEN',
@@ -478,7 +501,6 @@ function projectSnapshot(
             ? 'pending_reply'
             : 'normal'
   return {
-    items,
     kit,
     riskStatus,
     lifecycle,
@@ -486,20 +508,63 @@ function projectSnapshot(
     criticalIssueCount,
     overdueIssueCount,
     openIssueCount: openIssues.length,
+    // npi_tracking_bom_unique guarantees a single task per physical BOM row.
     untrackedBomCount: Math.max(
       0,
       activeRowCount -
-        new Set(
-          rows
-            .filter(
-              ({ item, bomImportId }) =>
-                bomImportId === p.activeBomImportId &&
-                (item.trackingEnabled || item.affectsKit),
-            )
-            .map(({ item }) => item.bomItemId),
-        ).size,
+        items.filter(
+          (i) => i.bomReference?.current && (i.trackingEnabled || i.affectsKit),
+        ).length,
     ),
   }
+}
+function projectSnapshot(
+  p: Project,
+  rows: Array<TrackingRow>,
+  changeCounts: Map<string, number>,
+  issueRows: Array<ProjectIssueRow>,
+  activeRowCount: number,
+  motorCode: string,
+  lifecycleRecords: Array<typeof s.npiLifecycleRecords.$inferSelect> = [],
+) {
+  const day = today()
+  const items = fullItems(p, rows, changeCounts, motorCode, day)
+  return {
+    items,
+    ...projectIndicators(
+      p,
+      items,
+      issueRows,
+      activeRowCount,
+      lifecycleRecords,
+      day,
+    ),
+  }
+}
+
+// A compact projection avoids BOM JSON, specifications, supplier notes, history counts
+// and per-column ORM hydration for every task in every project on the home screen.
+async function overviewItems(tx: Tx, ids: string[], day: string) {
+  if (!ids.length) return []
+  type Row = Omit<OverviewItem, 'status' | 'bomReference'> & {
+    current: boolean | null
+  }
+  const rows = await tx.execute<Row>(sql`
+    select t.id, t.program_id as "programId", t.name, t.owner_id as "ownerId", coalesce(nullif(u.name,''),'未命名') as "ownerName",
+      t.source_type as "sourceType",t.tracking_type as "trackingType", t.tracking_enabled as "trackingEnabled",t.affects_kit as "affectsKit",
+      t.required_date::text as "requiredDate",t.current_committed_date::text as "currentCommittedDate",t.actual_complete_date::text as "actualCompleteDate",
+      t.first_committed_date::text as "firstCommittedDate",t.version,t.created_at as "createdAt",
+      case when b.import_id is not null then b.import_id is not distinct from p.active_bom_import_id end as current
+    from npi_tracking_items t join users u on u.id=t.owner_id
+    join npi_projects p on p.program_id=t.program_id
+    left join npi_bom_items b on b.id=t.bom_item_id
+    where ${inArray(sql`t.program_id`, ids)}
+    order by t.created_at,t.name,t.id`)
+  return rows.map((row): OverviewItem => ({
+    ...row,
+    bomReference: row.current === null ? null : { current: row.current },
+    status: itemStatus(row, day),
+  }))
 }
 const groupByProject = <T>(rows: Array<T>, key: (row: T) => string) => {
   const groups = new Map<string, Array<T>>()
@@ -511,7 +576,68 @@ const groupByProject = <T>(rows: Array<T>, key: (row: T) => string) => {
   }
   return groups
 }
-async function detailFor(tx: Tx | typeof db, p: Project) {
+async function processCountsByProject(
+  tx: Tx | typeof db,
+  activeIds: string[],
+  day: string,
+) {
+  const process = s.npiProcessRecords
+  const processCounts = activeIds.length
+    ? await tx
+        .select({
+          programId: process.programId,
+          open: sql<number>`count(*)::int`,
+          overdue: sql<number>`count(*) filter (where ${process.dueDate} < ${day})::int`,
+          rework: sql<number>`count(*) filter (where ${process.status} = 'rework')::int`,
+        })
+        .from(process)
+        .where(
+          and(
+            inArray(process.programId, activeIds),
+            sql`${process.status} not in ('completed','voided')`,
+          ),
+        )
+        .groupBy(process.programId)
+    : []
+  return new Map(
+    processCounts.map(({ programId, ...counts }) => [programId, counts]),
+  )
+}
+async function historyFor(tx: Tx | typeof db, programId: string) {
+  const history = await tx
+    .select({ history: s.npiPromiseHistory, actorName: users.name })
+    .from(s.npiPromiseHistory)
+    .innerJoin(users, eq(users.id, s.npiPromiseHistory.changedBy))
+    .where(eq(s.npiPromiseHistory.programId, programId))
+    .orderBy(asc(s.npiPromiseHistory.changedAt))
+  return history.map((h) => ({ ...h.history, actorName: h.actorName }))
+}
+export async function projectPromiseHistory(userId: string, id: string) {
+  return db.transaction(
+    async (tx) => {
+      await loadProject(tx, id, await getActor(userId, tx))
+      return historyFor(tx, id)
+    },
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
+  )
+}
+async function projectChangeCounts(tx: Tx | typeof db, ids: string[]) {
+  const h = s.npiPromiseHistory
+  const rows = ids.length
+    ? await tx
+        .select({ objectId: h.objectId, count: sql<number>`count(*)::int` })
+        .from(h)
+        .where(
+          and(
+            inArray(h.programId, ids),
+            sql`${h.oldCommittedDate} is not null and ${h.oldCommittedDate} <> ${h.newCommittedDate}`,
+          ),
+        )
+        .groupBy(h.objectId)
+    : []
+  return new Map(rows.map((r) => [r.objectId, r.count]))
+}
+async function detailFor(tx: Tx | typeof db, p: Project, compact = false) {
   const [program] = await tx
     .select()
     .from(projectRecords)
@@ -524,13 +650,10 @@ async function detailFor(tx: Tx | typeof db, p: Project) {
     .leftJoin(s.npiBomImports, eq(s.npiBomImports.id, s.npiBomItems.importId))
     .where(eq(s.npiTrackingItems.programId, p.programId))
     .orderBy(asc(s.npiTrackingItems.createdAt), asc(s.npiTrackingItems.name))
-  const history = await tx
-    .select({ history: s.npiPromiseHistory, actorName: users.name })
-    .from(s.npiPromiseHistory)
-    .innerJoin(users, eq(users.id, s.npiPromiseHistory.changedBy))
-    .where(eq(s.npiPromiseHistory.programId, p.programId))
-    .orderBy(asc(s.npiPromiseHistory.changedAt))
-  const changeCounts = promiseChangeCounts(history.map((h) => h.history))
+  const history = compact ? [] : await historyFor(tx, p.programId)
+  const changeCounts = compact
+    ? await projectChangeCounts(tx, [p.programId])
+    : promiseChangeCounts(history)
   const imports = await tx
     .select({
       id: s.npiBomImports.id,
@@ -582,36 +705,72 @@ async function detailFor(tx: Tx | typeof db, p: Project) {
     ...snapshot,
     imports,
     plan,
-    history: history.map((h) => ({ ...h.history, actorName: h.actorName })),
-    events: await tx
-      .select()
-      .from(s.npiEvents)
-      .where(eq(s.npiEvents.programId, p.programId))
-      .orderBy(desc(s.npiEvents.createdAt))
-      .limit(100),
+    history,
+    events: compact
+      ? []
+      : await tx
+          .select()
+          .from(s.npiEvents)
+          .where(eq(s.npiEvents.programId, p.programId))
+          .orderBy(desc(s.npiEvents.createdAt))
+          .limit(100),
   }
 }
-export async function projectDetail(userId: string, id: string) {
+export async function projectDetail(
+  userId: string,
+  id: string,
+  compact = false,
+) {
   return db.transaction(
     async (tx) => {
       const a = await getActor(userId, tx)
-      return detailFor(tx, await loadProject(tx, id, a))
+      const p = await loadProject(tx, id, a)
+      const detail = await detailFor(tx, p, compact)
+      const processSummary =
+        compact && p.currentNpiStage !== 'completed'
+          ? (await processCountsByProject(tx, [id], today())).get(id)
+          : undefined
+      return { ...detail, processSummary }
     },
     { isolationLevel: 'repeatable read', accessMode: 'read only' },
   )
 }
-export async function dashboard(userId: string) {
+export async function dashboard(
+  userId: string,
+  options: { include?: string; ids?: string } = {},
+) {
+  const full = options.include === 'items'
+  const allTodos = options.include === 'todos'
+  const selected = options.ids?.split(',').map((id) => uuidValue(id))
+  if (selected && selected.length > 100)
+    throw new NpiError('VALIDATION_ERROR', '每批最多读取100个项目')
+
   return db.transaction(
     async (tx) => {
       const actor = await getActor(userId, tx)
       if (actor.role === 'procurement' || actor.role === 'process')
         return denied()
-      const visible = await tx
-        .select()
+      const scope = await tx
+        .select({
+          project: s.npiProjects,
+          program: {
+            id: projectRecords.id,
+            name: projectRecords.name,
+            code: projectRecords.code,
+            customer: projectRecords.customer,
+            description: projectRecords.description,
+            attributes: projectRecords.attributes,
+          },
+        })
         .from(s.npiProjects)
+        .innerJoin(
+          projectRecords,
+          eq(projectRecords.id, s.npiProjects.programId),
+        )
         .where(
           and(
             isNull(s.npiProjects.deletedAt),
+            selected ? inArray(s.npiProjects.programId, selected) : undefined,
             ['admin', 'supervisor'].includes(actor.role)
               ? undefined
               : or(
@@ -624,22 +783,11 @@ export async function dashboard(userId: string) {
                 ),
           ),
         )
+      const visible = scope.map((r) => r.project)
+      const programRows = scope.map((r) => r.program)
       const ids = visible.map((p) => p.programId)
       const day = today(),
         { start, end } = businessDayRange(day)
-      const programRows = ids.length
-        ? await tx
-            .select({
-              id: projectRecords.id,
-              name: projectRecords.name,
-              code: projectRecords.code,
-              customer: projectRecords.customer,
-              description: projectRecords.description,
-              attributes: projectRecords.attributes,
-            })
-            .from(projectRecords)
-            .where(inArray(projectRecords.id, ids))
-        : []
       const processRecords = ids.length
         ? await tx
             .select()
@@ -657,62 +805,32 @@ export async function dashboard(userId: string) {
       const activeIds = visible
         .filter((p) => p.currentNpiStage !== 'completed')
         .map((p) => p.programId)
-      const process = s.npiProcessRecords
-      const processCounts = activeIds.length
-        ? await tx
-            .select({
-              programId: process.programId,
-              open: sql<number>`count(*)::int`,
-              overdue: sql<number>`count(*) filter (where ${process.dueDate} < ${day})::int`,
-              rework: sql<number>`count(*) filter (where ${process.status} = 'rework')::int`,
-            })
-            .from(process)
-            .where(
-              and(
-                inArray(process.programId, activeIds),
-                sql`${process.status} not in ('completed','voided')`,
-              ),
-            )
-            .groupBy(process.programId)
-        : []
-      const processById = new Map(
-        processCounts.map(({ programId, ...counts }) => [programId, counts]),
+      const processById = await processCountsByProject(tx, activeIds, day)
+      const overview = groupByProject(
+        full ? [] : await overviewItems(tx, ids, day),
+        (r) => r.programId,
       )
-      const trackingRows = ids.length
-        ? await tx
-            .select(trackingSelection)
-            .from(s.npiTrackingItems)
-            .innerJoin(users, eq(users.id, s.npiTrackingItems.ownerId))
-            .leftJoin(
-              s.npiBomItems,
-              eq(s.npiBomItems.id, s.npiTrackingItems.bomItemId),
-            )
-            .leftJoin(
-              s.npiBomImports,
-              eq(s.npiBomImports.id, s.npiBomItems.importId),
-            )
-            .where(inArray(s.npiTrackingItems.programId, ids))
-            .orderBy(
-              asc(s.npiTrackingItems.createdAt),
-              asc(s.npiTrackingItems.name),
-            )
-        : []
-      const countRows = ids.length
-        ? await tx
-            .select({
-              objectId: s.npiPromiseHistory.objectId,
-              count: sql<number>`count(*)::int`,
-            })
-            .from(s.npiPromiseHistory)
-            .innerJoin(users, eq(users.id, s.npiPromiseHistory.changedBy))
-            .where(
-              and(
-                inArray(s.npiPromiseHistory.programId, ids),
-                sql`${s.npiPromiseHistory.oldCommittedDate} is not null and ${s.npiPromiseHistory.oldCommittedDate} <> ${s.npiPromiseHistory.newCommittedDate}`,
-              ),
-            )
-            .groupBy(s.npiPromiseHistory.objectId)
-        : []
+      const trackingRows =
+        full && ids.length
+          ? await tx
+              .select(trackingSelection)
+              .from(s.npiTrackingItems)
+              .innerJoin(users, eq(users.id, s.npiTrackingItems.ownerId))
+              .leftJoin(
+                s.npiBomItems,
+                eq(s.npiBomItems.id, s.npiTrackingItems.bomItemId),
+              )
+              .leftJoin(
+                s.npiBomImports,
+                eq(s.npiBomImports.id, s.npiBomItems.importId),
+              )
+              .where(inArray(s.npiTrackingItems.programId, ids))
+              .orderBy(
+                asc(s.npiTrackingItems.createdAt),
+                asc(s.npiTrackingItems.name),
+              )
+          : []
+      const changeCounts = await projectChangeCounts(tx, full ? ids : [])
       const historyRows = ids.length
         ? await tx
             .select({ history: s.npiPromiseHistory, actorName: users.name })
@@ -762,10 +880,12 @@ export async function dashboard(userId: string) {
         historyRows,
         (r) => r.history.programId,
       )
-      const changeCounts = new Map(countRows.map((r) => [r.objectId, r.count]))
+      const byProject = new Map<string, OverviewItem[]>()
       const projects = visible.map((p) => {
-        const program = programMap.get(p.programId)
-        const imports = (importsByProject.get(p.programId) || []).map(
+        const id = p.programId
+        const program = programMap.get(id)!
+        const profile = readProjectProfile(program)
+        const imports = (importsByProject.get(id) || []).map(
           ({ id, versionNo, rowCount, sourceName }) => ({
             id,
             versionNo,
@@ -773,25 +893,83 @@ export async function dashboard(userId: string) {
             sourceName,
           }),
         )
+        const items = full
+          ? fullItems(
+              p,
+              rowsByProject.get(id) || [],
+              changeCounts,
+              profile.motorCode,
+              day,
+            )
+          : undefined
+        const tasks = items ?? overview.get(id) ?? []
+        byProject.set(id, tasks)
+        const indicators = projectIndicators(
+          p,
+          tasks,
+          issuesByProject.get(id) || [],
+          imports.find((i) => i.id === p.activeBomImportId)?.rowCount || 0,
+          processesByProject.get(id) || [],
+          day,
+        )
+        const delivery = deliveryStats(
+          tasks.filter(
+            (i) => isDeliveryTask(i) && i.bomReference?.current !== false,
+          ),
+          indicators.untrackedBomCount,
+          p.manufacturingOwnerId,
+        )
+        const pending =
+          p.currentNpiStage === 'completed'
+            ? []
+            : tasks.filter(
+                (i) =>
+                  (i.trackingEnabled || i.affectsKit) &&
+                  (i.status === 'pending_reply' || i.status === 'overdue'),
+              )
+        const todos = pending
+          .sort(
+            (a, b) =>
+              a.requiredDate.localeCompare(b.requiredDate) ||
+              a.id.localeCompare(b.id),
+          )
+          .slice(0, allTodos ? undefined : 5)
+          .map(
+            ({
+              id,
+              name,
+              ownerName,
+              status,
+              requiredDate,
+              currentCommittedDate,
+            }) => ({
+              id,
+              name,
+              ownerName,
+              status,
+              requiredDate,
+              currentCommittedDate,
+            }),
+          )
         return {
           ...p,
-          id: p.programId,
-          name: program?.name || '',
-          code: program?.code || '',
-          profile: readProjectProfile(program),
-          ...(processById.has(p.programId)
-            ? { processSummary: processById.get(p.programId) }
-            : {}),
+          id,
+          name: program.name,
+          code: program.code,
+          profile,
           imports,
-          ...projectSnapshot(
-            p,
-            rowsByProject.get(p.programId) || [],
-            changeCounts,
-            issuesByProject.get(p.programId) || [],
-            imports.find((i) => i.id === p.activeBomImportId)?.rowCount || 0,
-            readProjectProfile(program).motorCode,
-            processesByProject.get(p.programId) || [],
-          ),
+          ...indicators,
+          ...(processById.has(id)
+            ? { processSummary: processById.get(id) }
+            : {}),
+          completion: projectCompletion({
+            items: tasks,
+            prototypeRequiredDate: p.prototypeRequiredDate,
+          }),
+          delivery,
+          todoCount: pending.length,
+          todos,
+          items,
         }
       })
       const todayEvents = visible.length
@@ -830,12 +1008,31 @@ export async function dashboard(userId: string) {
         (a, b) => order.indexOf(a.riskStatus) - order.indexOf(b.riskStatus),
       )
       const activityProjects = projects.map((p) => ({
-        ...p,
+        id: p.id,
+        name: p.name,
+        code: p.code,
+        currentNpiStage: p.currentNpiStage,
+        items: byProject.get(p.id)!,
         history: (historyByProject.get(p.id) || []).map((r) => ({
           ...r.history,
           actorName: r.actorName,
         })),
       }))
+      if (!allTodos) {
+        const preview = new Set(
+          projects
+            .flatMap((p) => p.todos)
+            .sort(
+              (a, b) =>
+                a.requiredDate.localeCompare(b.requiredDate) ||
+                a.id.localeCompare(b.id),
+            )
+            .slice(0, 5)
+            .map((i) => i.id),
+        )
+        for (const p of projects)
+          p.todos = p.todos.filter((t) => preview.has(t.id))
+      }
       return {
         projects,
         todayActivity: todayActivity(activityProjects, todayEvents, day),
@@ -1798,7 +1995,7 @@ export async function changeStage(
         .select()
         .from(s.npiTrackingItems)
         .where(eq(s.npiTrackingItems.programId, id))
-      const snapshot = await detailFor(tx, p)
+      const snapshot = await detailFor(tx, p, true)
       if (snapshot.bomReviewCount || snapshot.untrackedBomCount)
         throw new NpiError(
           'BOM_REVIEW_REQUIRED',
@@ -2040,6 +2237,7 @@ export async function getBom(
   id: string,
   importId?: string,
   trackingOnly = false,
+  format: 'tree' | 'compact' | 'diff' = 'tree',
 ) {
   return db.transaction(
     async (tx) => {
@@ -2047,7 +2245,12 @@ export async function getBom(
         p = await loadProject(tx, id, a)
       const target = importId ? uuidValue(importId) : p.activeBomImportId
       if (!target)
-        return { nodes: [], rows: [], importId: null, versionNo: null }
+        return {
+          nodes: format === 'tree' ? [] : undefined,
+          rows: [],
+          importId: null,
+          versionNo: null,
+        }
       const [record] = await tx
         .select({
           id: s.npiBomImports.id,
@@ -2064,7 +2267,7 @@ export async function getBom(
         throw new NpiError('BOM_NOT_FOUND', '未找到此项目的BOM版本', 404)
       const entries = await tx
         .select({
-          row: s.npiBomItems.row,
+          row: format === 'compact' ? compactBomRow : s.npiBomItems.row,
           trackingEnabled: s.npiTrackingItems.trackingEnabled,
           affectsKit: s.npiTrackingItems.affectsKit,
         })
@@ -2103,7 +2306,7 @@ export async function getBom(
       return {
         importId: target,
         versionNo: record.versionNo,
-        nodes: bomTree(rows),
+        nodes: format === 'tree' ? bomTree(rows) : undefined,
         rows,
       }
     },
@@ -2116,85 +2319,101 @@ export async function getDiff(
   before: string,
   after: string,
 ) {
-  const old = await getBom(userId, id, before),
-    next = await getBom(userId, id, after)
+  const old = await getBom(userId, id, before, false, 'diff'),
+    next = await getBom(userId, id, after, false, 'diff')
   return bomDiff(old.rows, next.rows)
 }
 // A review is derived from the active baseline and immutable old BOM rows.
 // Nothing is reassigned until a technical owner explicitly confirms it.
 async function reconciliationFor(tx: Tx | typeof db, p: Project) {
-  const entries = await tx
-    .select({ bom: s.npiBomItems })
-    .from(s.npiBomItems)
-    .innerJoin(s.npiBomImports, eq(s.npiBomImports.id, s.npiBomItems.importId))
-    .where(eq(s.npiBomImports.programId, p.programId))
-  const byId = new Map(entries.map(({ bom }) => [bom.id, bom]))
-  const groups = new Map<string, Array<BomRow>>()
-  for (const { bom } of entries) {
-    const group = groups.get(bom.importId) || []
-    group.push(bom.row)
-    groups.set(bom.importId, group)
-  }
-  const active = groups.get(p.activeBomImportId || '') || []
-  const groupLocations = new Map(
-    [...groups].map(([id, rows]) => [id, bomLocations(rows)]),
-  )
-  const locations = groupLocations.get(p.activeBomImportId || '') || new Map()
-  const tracks = await tx
-    .select()
-    .from(s.npiTrackingItems)
-    .where(eq(s.npiTrackingItems.programId, p.programId))
-  const occupied = new Set(tracks.map((t) => t.bomItemId).filter(Boolean))
-  const diffs = new Map(
-    [...groups].map(([id, rows]) => [id, bomDiff(rows, active)]),
-  )
-  const items = tracks
-    .filter((t) => {
-      const old = t.bomItemId ? byId.get(t.bomItemId) : undefined
-      return (
-        old &&
-        old.importId !== p.activeBomImportId &&
-        !t.actualCompleteDate &&
-        (t.trackingEnabled || t.affectsKit)
-      )
-    })
-    .map((item) => {
-      const old = byId.get(item.bomItemId!)!
-      const match = diffs
-        .get(old.importId)!
-        .find((d) => d.before?.id === old.id && d.after)
-      const candidates = active
-        .filter((row) => row.materialCode === old.materialCode)
-        .map((row) => ({
-          id: row.id,
-          name: row.materialName,
-          qty: row.qty,
-          unit: row.unit,
-          specification: row.specification,
-          path: locations.get(row.id)!.label,
-          occupied: occupied.has(row.id),
-        }))
-      return {
-        item,
-        oldRow: old.row,
-        oldPath: groupLocations.get(old.importId)!.get(old.id)!.label,
-        replacement: match?.type === 'CODE_CHANGED' ? match.after : null,
-        suggestedId:
-          match?.after &&
-          match.after.materialCode === old.materialCode &&
-          !occupied.has(match.after.id)
-            ? match.after.id
-            : null,
-        changeType:
-          match?.type ?? (candidates.length ? 'AMBIGUOUS' : 'REMOVED'),
-        candidates,
-      }
-    })
-  return {
+  const { npiTrackingItems: t, npiBomItems: b, npiBomImports: v } = s
+  // Most projects have nothing to reconcile. Check only keys and active work
+  // first so that opening a tab never materializes every historical BOM.
+  const pending = await tx
+    .select({ item: t, importId: b.importId })
+    .from(t)
+    .innerJoin(b, eq(b.id, t.bomItemId))
+    .innerJoin(v, eq(v.id, b.importId))
+    .where(
+      and(
+        eq(t.programId, p.programId),
+        eq(v.programId, p.programId),
+        isNull(t.actualCompleteDate),
+        or(eq(t.trackingEnabled, true), eq(t.affectsKit, true)),
+        sql`${b.importId} is distinct from ${p.activeBomImportId}`,
+      ),
+    )
+  const result = {
     projectVersion: p.version,
     activeImportId: p.activeBomImportId,
-    items,
   }
+  if (!pending.length) return { ...result, items: [] }
+  const imports = new Set(pending.map((r) => r.importId))
+  if (p.activeBomImportId) imports.add(p.activeBomImportId)
+  const entries = await tx
+    .select({ row: b.row, importId: b.importId, occupied: t.bomItemId })
+    .from(b)
+    .innerJoin(v, eq(v.id, b.importId))
+    .leftJoin(t, and(eq(t.bomItemId, b.id), eq(t.programId, p.programId)))
+    .where(and(eq(v.programId, p.programId), inArray(b.importId, [...imports])))
+  const occupied = new Set<string>()
+  const groups = new Map<string, BomRow[]>()
+  const byCode = new Map<string, BomRow[]>()
+  for (const { row, importId, occupied: assigned } of entries) {
+    if (assigned) occupied.add(assigned)
+    const rows = groups.get(importId) || []
+    rows.push(row)
+    groups.set(importId, rows)
+    if (importId === p.activeBomImportId) {
+      const same = byCode.get(row.materialCode) || []
+      same.push(row)
+      byCode.set(row.materialCode, same)
+    }
+  }
+  const active = groups.get(p.activeBomImportId || '') || []
+  // Each difference already contains the validated ancestor paths. Index them
+  // just once, including removed rows, to avoid re-scanning every candidate.
+  const changes = new Map<string, ReturnType<typeof bomDiff>[number]>()
+  const paths = new Map<string, string>()
+  for (const [importId, rows] of groups) {
+    if (importId === p.activeBomImportId) continue
+    for (const diff of bomDiff(rows, active)) {
+      if (diff.before) changes.set(diff.before.id, diff)
+      if (diff.after) paths.set(diff.after.id, diff.afterPath!)
+    }
+  }
+  const items = pending.map(({ item }) => {
+    const diff = changes.get(item.bomItemId!)!
+    const old = diff.before!
+    const candidates = (byCode.get(old.materialCode) || []).map((row) => ({
+      id: row.id,
+      name: row.materialName,
+      qty: row.qty,
+      unit: row.unit,
+      specification: row.specification,
+      path: paths.get(row.id)!,
+      occupied: occupied.has(row.id),
+    }))
+    return {
+      item,
+      oldRow: old,
+      oldPath: diff.beforePath!,
+      replacement: diff.type === 'CODE_CHANGED' ? diff.after : null,
+      suggestedId:
+        diff.after &&
+        diff.after.materialCode === old.materialCode &&
+        !occupied.has(diff.after.id)
+          ? diff.after.id
+          : null,
+      changeType: diff.after
+        ? diff.type
+        : candidates.length
+          ? 'AMBIGUOUS'
+          : 'REMOVED',
+      candidates,
+    }
+  })
+  return { ...result, items }
 }
 export async function getReconciliation(userId: string, id: string) {
   return db.transaction(

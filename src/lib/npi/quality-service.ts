@@ -50,6 +50,26 @@ export async function qualityProject(
     throw new NpiError('INVALID_STATE_TRANSITION', '已完成项目为只读')
   return p
 }
+export async function qualityReminder(userId: string, id: string) {
+  return db.transaction(
+    async (tx) => {
+      await qualityProject(tx, await getActor(userId, tx), id)
+      const q = s.npiQualityRecords
+      const [summary] = await tx
+        .select({ openCount: sql<number>`count(*)::int` })
+        .from(q)
+        .where(
+          and(
+            eq(q.programId, id),
+            eq(q.exceptionStatus, 'open'),
+            sql`${q.status}<>'voided'`,
+          ),
+        )
+      return summary!
+    },
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
+  )
+}
 export async function qualityProjects(userId: string) {
   const actor = await getActor(userId)
   if (!['quality', 'admin'].includes(actor.role)) return deny()

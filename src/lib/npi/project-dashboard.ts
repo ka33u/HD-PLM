@@ -24,7 +24,8 @@ type DashboardProject = {
     riskCount: number
     alerts: Array<{ code: string }>
   }
-  items: Array<{
+  completion?: { actualDate: string | null; onTime: boolean }
+  items?: Array<{
     sourceType?: string
     trackingType: string
     actualCompleteDate: string | null
@@ -102,12 +103,13 @@ export function selectDashboardProjects<T extends DashboardProject>(
     )
 }
 export function projectCompletion(
-  p: Pick<DashboardProject, 'items' | 'prototypeRequiredDate'>,
+  p: Pick<DashboardProject, 'items' | 'prototypeRequiredDate' | 'completion'>,
 ) {
+  if (p.completion) return p.completion
   const actualDate =
     (
-      p.items.find((i) => i.sourceType === 'WHOLE_MACHINE') ??
-      p.items.find((i) => i.trackingType === 'assembly' && !i.sourceType)
+      p.items?.find((i) => i.sourceType === 'WHOLE_MACHINE') ??
+      p.items?.find((i) => i.trackingType === 'assembly' && !i.sourceType)
     )?.actualCompleteDate || null
   return {
     actualDate,

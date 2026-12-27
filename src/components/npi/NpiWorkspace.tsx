@@ -5,14 +5,10 @@ import {
   isMaterialDateQuery,
   materialDateSearchHint,
 } from '../../lib/npi/material-search'
-import {
-  NpiQualityWorkbench,
-  NpiQualityPanel,
-  NpiQualityNotice,
-} from './NpiQuality'
-import { NpiProcessWorkbench, NpiProcessPanel } from './NpiProcess'
+import { lazyPanel } from '../ui/LazyPanel'
+import { lazyReadPanel, useFirstReads } from './LazyReadPanel'
+import { request as accountRequest } from '../../lib/auth/context'
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { NpiProjectWorkbench } from './NpiProjectWorkbench'
 import { ownsWork } from '../../lib/npi/work-ownership'
 import {
   isManufacturingOwner,
@@ -20,17 +16,12 @@ import {
 } from '../../lib/npi/manufacturing-owner'
 import { NpiDeliveryList } from './NpiDeliveryList'
 import type { DeliveryBatchRequest, DeliverySelection } from './NpiDeliveryList'
-import { NpiGuides } from './NpiGuides'
-import { NpiLifecycle } from './NpiLifecycle'
 import './workflow.css'
 import {
   readWorkspaceLocation,
   projectLocation,
   projectTabs,
 } from './workspace-location'
-import { NpiBomTable } from './NpiBomTable'
-import { NpiQuickReply } from './NpiQuickReply'
-import { NpiProjectTrash } from './NpiProjectTrash'
 import { NpiBomRevision } from './NpiBomRevision'
 import { projectTitle } from '../../lib/npi/project-identity'
 import { requestId as createRequestId } from '../../lib/request-id'
@@ -82,12 +73,10 @@ import { stages } from '../../lib/npi/domain'
 import { NpiBomDrafts } from './NpiBomDrafts'
 import { NpiImportTemplateEditor } from './NpiImportTemplateEditor'
 import { NpiMotherConfirmation } from './NpiMotherConfirmation'
-import { NpiIssues } from './NpiIssues'
 import { NpiBottleneck, bottleneckLabel } from './NpiBottleneck'
 import { predictionNote } from './prediction-note'
 import { NpiFiles } from './NpiFiles'
 import { useNpiFileOperation } from './useNpiFileOperation'
-import { NpiSettings } from './NpiSettings'
 import { moduleInfo, navigationFor, stageLabels } from './navigation'
 import { NpiProjectLibrary, NpiReports } from './NpiModuleViews'
 import { NpiProjectOverview } from './NpiProjectOverview'
@@ -96,7 +85,6 @@ import { NpiProcurementReplyDialog } from './NpiProcurementReplyDialog'
 import { NpiTrackingHistory } from './NpiTrackingHistory'
 import { NpiExternalMaterial } from './NpiExternalMaterial'
 import { NpiPagination, usePagination } from './NpiPagination'
-import { NpiProjectHistory } from './NpiProjectHistory'
 import { ProjectExport, useProjectFilters } from './NpiProjectProgress'
 import { summarizeProject } from '../../lib/npi/project-progress'
 import { NpiProjectDashboard } from './NpiProjectDashboard'
@@ -183,6 +171,78 @@ type Modal = {
   fixed?: Record<string, unknown>
   transform?: (data: Record<string, unknown>) => Record<string, unknown>
 }
+const NpiProjectWorkbench = lazyReadPanel(
+  () => import('./NpiProjectWorkbench').then((m) => m.NpiProjectWorkbench),
+  ({ kind, projectId }) =>
+    `/workbench/projects?kind=${kind}${projectId ? `&projectId=${projectId}&format=compact` : ''}`,
+)
+const NpiQuickReply = lazyPanel(() =>
+  import('./NpiQuickReply').then((m) => m.NpiQuickReply),
+)
+const NpiProjectTrash = lazyReadPanel(
+  () => import('./NpiProjectTrash').then((m) => m.NpiProjectTrash),
+  () => '/project-trash',
+)
+const NpiGuides = lazyReadPanel(
+  () => import('./NpiGuides').then((m) => m.NpiGuides),
+  () => '/guides',
+)
+const SettingsPanel = lazyPanel(() =>
+  import('./NpiSettings').then((m) => m.NpiSettings),
+)
+const accountPaths = [
+  '/api/accounts',
+  '/api/accounts/history',
+  '/api/auth/register',
+] as const
+function NpiSettings(props: Parameters<typeof SettingsPanel>[0]) {
+  const users = props.section !== 'templates'
+  const api = useFirstReads(
+    SettingsPanel.isLoaded,
+    props.api,
+    users ? '/departments' : '',
+  )
+  const readAccounts = useFirstReads(
+    SettingsPanel.isLoaded,
+    accountRequest,
+    users ? accountPaths : '',
+  )
+  return <SettingsPanel {...props} api={api} readAccounts={readAccounts} />
+}
+const NpiProjectHistory = lazyPanel(() =>
+  import('./NpiProjectHistory').then((m) => m.NpiProjectHistory),
+)
+const NpiIssues = lazyPanel(() =>
+  import('./NpiIssues').then((m) => m.NpiIssues),
+)
+const NpiLifecycle = lazyPanel(() =>
+  import('./NpiLifecycle').then((m) => m.NpiLifecycle),
+)
+const NpiBomTable = lazyPanel(() =>
+  import('./NpiBomTable').then((m) => m.NpiBomTable),
+)
+const NpiProcessPanel = lazyReadPanel(
+  () => import('./NpiProcess').then((m) => m.NpiProcessPanel),
+  ({ projectId }) => '/process/projects/' + projectId,
+)
+const NpiProcessWorkbench = lazyReadPanel(
+  () => import('./NpiProcess').then((m) => m.NpiProcessWorkbench),
+  ({ projectId }) =>
+    projectId ? '/process/projects/' + projectId : '/process/projects',
+)
+const NpiQualityPanel = lazyReadPanel(
+  () => import('./NpiQuality').then((m) => m.NpiQualityPanel),
+  ({ projectId }) => '/quality/projects/' + projectId,
+)
+const NpiQualityWorkbench = lazyReadPanel(
+  () => import('./NpiQuality').then((m) => m.NpiQualityWorkbench),
+  ({ projectId }) =>
+    projectId ? '/quality/projects/' + projectId : '/quality/projects',
+)
+const NpiQualityNotice = lazyReadPanel(
+  () => import('./NpiQuality').then((m) => m.NpiQualityNotice),
+  ({ projectId }) => '/quality/projects/' + projectId + '/reminder',
+)
 const Badge = ({ status }: { status: string }) => (
   <span className={`npi-badge npi-${status}`}>
     {statusNames[status] || status}
@@ -347,7 +407,7 @@ export function NpiWorkspace() {
   const visibleBom = useMemo(
     () =>
       bom.filter((r) => {
-        if (!search.trim() && effectiveBomMode === 'all') {
+        if (collapsed.size && !search.trim() && effectiveBomMode === 'all') {
           let parent = r.parentId
           while (parent) {
             if (collapsed.has(parent)) return false
@@ -452,15 +512,54 @@ export function NpiWorkspace() {
     },
     [],
   )
-  const processSummary =
-    project && project.currentNpiStage !== 'completed'
-      ? dashboard?.projects.find((p) => p.id === project.id)?.processSummary
-      : undefined
-  const refreshProcessCounts = useCallback(() => {
+  const processSummary = project?.processSummary
+  const dashboardVersion = useRef(0)
+  const [dashboardRevision, setDashboardRevision] = useState(0)
+  const invalidateDashboard = useCallback(() => {
+    dashboardVersion.current++
+    setDashboard(null)
+    setDashboardRevision((n) => n + 1)
+  }, [])
+  const boardVisible = ['dashboard', 'projects', 'bom', 'reports'].includes(
+    view,
+  )
+  const [boardLoading, setBoardLoading] = useState(false)
+  const actor = meta?.actor.id
+  useEffect(() => {
+    if (!actor || !boardVisible || dashboard) return
+    const version = ++dashboardVersion.current
+    setBoardLoading(true)
     void api<NpiDashboard>('/dashboard')
-      .then(setDashboard)
+      .then((data) => {
+        if (version === dashboardVersion.current) setDashboard(data)
+      })
+      .catch((e) => {
+        if (version === dashboardVersion.current)
+          setError(e instanceof Error ? e.message : '读取项目失败')
+      })
+      .finally(() => {
+        if (version === dashboardVersion.current) setBoardLoading(false)
+      })
+    return () => {
+      dashboardVersion.current++
+    }
+  }, [api, actor, boardVisible, dashboard, dashboardRevision])
+  const refreshProcessCounts = useCallback(() => {
+    invalidateDashboard()
+    const id = projectId.current
+    if (!id) return
+    const revision = projectRequest.current
+    void api<NpiDashboard>('/dashboard?ids=' + id)
+      .then((d) => {
+        if (projectRequest.current === revision)
+          setProject((p) =>
+            p?.id === id
+              ? { ...p, processSummary: d.projects[0]?.processSummary }
+              : p,
+          )
+      })
       .catch(() => setError('工艺提醒更新失败，请刷新页面查看最新进度'))
-  }, [api])
+  }, [api, invalidateDashboard])
   const refresh = useCallback(
     async (configurationOnly = false) => {
       const refreshRevision = projectRequest.current
@@ -497,20 +596,18 @@ export function NpiWorkspace() {
         }
         setMeta(next)
         const loadProjects = !configurationOnly || next.actor.role !== 'admin'
-        if (
-          !['procurement', 'quality', 'process'].includes(next.actor.role) &&
-          loadProjects
-        )
-          setDashboard(await api<NpiDashboard>('/dashboard'))
-        setWorkbenchRevision((n) => n + 1)
+        if (!firstLoad) invalidateDashboard()
+        if (!firstLoad) setWorkbenchRevision((n) => n + 1)
         if (loadProjects && projectId.current) {
           const id = projectId.current,
             revision = projectRequest.current
           currentProjectRead = () =>
             projectId.current === id && projectRequest.current === revision
           const [nextProject, nextReconciliation] = await Promise.all([
-            api<ProjectDetail>(`/projects/${id}`),
-            api<NpiReconciliation>(`/projects/${id}/bom/reconciliation`),
+            api<ProjectDetail>(`/projects/${id}?view=workspace`),
+            readWorkspaceLocation(window.location).tab === 'bom'
+              ? api<NpiReconciliation>(`/projects/${id}/bom/reconciliation`)
+              : null,
           ])
           if (currentProjectRead()) {
             setProject(nextProject)
@@ -524,7 +621,7 @@ export function NpiWorkspace() {
         if (refreshRevision === projectRequest.current) setLoading(false)
       }
     },
-    [api],
+    [api, invalidateDashboard],
   )
   useEffect(() => {
     void refresh()
@@ -542,12 +639,12 @@ export function NpiWorkspace() {
     setLoading(true)
     setError('')
     try {
-      const p = await api<ProjectDetail>(`/projects/${id}`)
+      const p = await api<ProjectDetail>(`/projects/${id}?view=workspace`)
       const bomData =
         initialTab === 'bom'
           ? await Promise.all([
               api<{ rows: Array<BomRow> }>(
-                `/projects/${id}/bom/tree${p.activeBomImportId ? `?importId=${p.activeBomImportId}` : ''}`,
+                `/projects/${id}/bom/tree?format=compact${p.activeBomImportId ? `&importId=${p.activeBomImportId}` : ''}`,
               ),
               api<NpiReconciliation>(`/projects/${id}/bom/reconciliation`),
             ])
@@ -1030,9 +1127,11 @@ export function NpiWorkspace() {
     setDiff(null)
     try {
       const [result, review] = await Promise.all([
-        api<{ rows: Array<BomRow> }>(
-          `/projects/${project.id}/bom/tree${id ? `?importId=${id}` : ''}`,
-        ),
+        id && id === bomVersion && bom.length
+          ? Promise.resolve({ rows: bom })
+          : api<{ rows: Array<BomRow> }>(
+              `/projects/${project.id}/bom/tree?format=compact${id ? `&importId=${id}` : ''}`,
+            ),
         api<NpiReconciliation>(`/projects/${project.id}/bom/reconciliation`),
       ])
       if (!current()) return
@@ -1731,7 +1830,7 @@ export function NpiWorkspace() {
               'trash',
               'guides',
             ].includes(view) &&
-            loading && (
+            (loading || (boardLoading && boardVisible)) && (
               <p role="status" className="npi-module-empty">
                 正在读取业务数据…
               </p>
@@ -3317,9 +3416,8 @@ export function NpiWorkspace() {
           onOpenFiles={setFileItem}
           onSaved={async (created) => {
             const current = projectScope(project.id)
-            const [nextProject, nextDashboard, nextMeta] = await Promise.all([
-              api<ProjectDetail>(`/projects/${project.id}`),
-              api<NpiDashboard>('/dashboard'),
+            const [nextProject, nextMeta] = await Promise.all([
+              api<ProjectDetail>(`/projects/${project.id}?view=workspace`),
               api<NpiMetadata>('/meta'),
             ])
             if (nextMeta.actor.id !== actorId.current)
@@ -3334,7 +3432,7 @@ export function NpiWorkspace() {
               throw new Error('新增物料尚未出现在最新清单，请重试刷新。')
             setMeta(nextMeta)
             setProject(nextProject)
-            setDashboard(nextDashboard)
+            invalidateDashboard()
             setNotice('零件 / 工装已新增，责任人的待回复任务和齐套预测已更新')
             return item
           }}

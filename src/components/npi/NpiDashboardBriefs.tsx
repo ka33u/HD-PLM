@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { projectTitle } from '../../lib/npi/project-identity'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { NpiPagination, usePagination } from './NpiPagination'
 import type { NpiDashboard } from '../../lib/npi/service'
 
@@ -19,9 +19,13 @@ type Open = (projectId: string, itemId?: string) => void
 function BriefList({
   rows,
   kind,
+  onExpand,
+  total = rows.length,
   onOpen,
 }: {
   rows: Array<Brief>
+  total?: number
+  onExpand?: (expanded: boolean) => void
   kind: 'todos' | 'warnings'
   onOpen: Open
 }) {
@@ -43,6 +47,7 @@ function BriefList({
   const visible = expanded ? page.items : rows.slice(0, 5)
   const toggle = () => {
     setExpanded(!expanded)
+    onExpand?.(!expanded)
     setQuery('')
     setStatus('all')
   }
@@ -51,7 +56,7 @@ function BriefList({
       <div className="npi-panel-title">
         <div>
           <h2>
-            {label}（{rows.length}）
+            {label}（{total}）
           </h2>
           <p>
             {kind === 'todos'
@@ -59,7 +64,7 @@ function BriefList({
               : '逾期与风险项目，点击进入项目明细'}
           </p>
         </div>
-        {(rows.length > 5 || expanded) && (
+        {(total > 5 || expanded) && (
           <button
             type="button"
             className="npi-project-link"
@@ -113,9 +118,9 @@ function BriefList({
       <p className="npi-muted" role="status">
         {expanded
           ? `符合条件 ${filtered.length} 条 · 每页25条`
-          : rows.length > 5
-            ? `显示前5条，共${rows.length}条`
-            : `共${rows.length}条`}
+          : total > 5
+            ? `显示前5条，共${total}条`
+            : `共${total}条`}
       </p>
       {expanded && <NpiPagination label={`${label}顶部翻页`} {...page} />}
       <div className="npi-work-brief" id={`npi-${kind}-list`} ref={start}>
@@ -168,9 +173,47 @@ export function NpiDashboardBriefs({
   projects: NpiDashboard['projects']
   onOpen: Open
 }) {
+  const [expanded, setExpanded] = useState(false)
+  const [revision, retry] = useState(0)
+  const [result, setResult] = useState<{
+    scope: typeof projects
+    projects?: typeof projects
+    error?: boolean
+  } | null>(null)
+  const data = expanded && result?.scope === projects ? result : null
+  useEffect(() => {
+    if (!expanded) return
+    let active = true
+    setResult(null)
+    void fetch('/api/v1/npi/dashboard?include=todos')
+      .then(async (response) => {
+        if (!response.ok) throw new Error('待办加载失败')
+        const full: NpiDashboard = await response.json()
+        const scope = new Set(projects.map((p) => p.id))
+        if (active)
+          setResult({
+            scope: projects,
+            projects: full.projects.filter((p) => scope.has(p.id)),
+          })
+      })
+      .catch(() => {
+        if (active) setResult({ scope: projects, error: true })
+      })
+    return () => {
+      active = false
+    }
+  }, [expanded, projects, revision])
+  const source = data?.projects || projects
+  const todoCount = source.reduce(
+    (n, p) =>
+      n +
+      p.todoCount +
+      (p.currentNpiStage !== 'completed' && p.lifecycle.pendingCount ? 1 : 0),
+    0,
+  )
   const todos = useMemo(
     () =>
-      projects
+      source
         .filter((p) => p.currentNpiStage !== 'completed')
         .flatMap((p) => [
           ...(p.lifecycle?.pendingCount
@@ -190,31 +233,24 @@ export function NpiDashboardBriefs({
                 },
               ]
             : []),
-          ...p.items
-            .filter(
-              (i) =>
-                (i.trackingEnabled || i.affectsKit) &&
-                !i.actualCompleteDate &&
-                ['pending_reply', 'overdue'].includes(i.status),
-            )
-            .map((i) => ({
-              id: i.id,
-              projectId: p.id,
-              itemId: i.id,
-              title: `${projectTitle(p)} · ${i.name}`,
-              search: `${projectTitle(p)} ${p.code} ${p.motorModel} ${i.name} ${i.ownerName}`,
-              status: i.status,
-              detail: `${i.ownerName || '未指定责任人'} · ${i.status === 'overdue' ? '承诺已逾期' : '等待回复'}`,
-              date: `要求 ${i.requiredDate} · 承诺 ${i.currentCommittedDate || '待回复'}`,
-              requiredDate: i.requiredDate,
-            })),
+          ...p.todos.map((i) => ({
+            id: i.id,
+            projectId: p.id,
+            itemId: i.id,
+            title: `${projectTitle(p)} · ${i.name}`,
+            search: `${projectTitle(p)} ${p.code} ${p.motorModel} ${i.name} ${i.ownerName}`,
+            status: i.status,
+            detail: `${i.ownerName || '未指定责任人'} · ${i.status === 'overdue' ? '承诺已逾期' : '等待回复'}`,
+            date: `要求 ${i.requiredDate} · 承诺 ${i.currentCommittedDate || '待回复'}`,
+            requiredDate: i.requiredDate,
+          })),
         ])
         .sort(
           (a, b) =>
             a.requiredDate.localeCompare(b.requiredDate) ||
             a.id.localeCompare(b.id),
         ),
-    [projects],
+    [source],
   )
   const warnings = useMemo(
     () =>
@@ -256,7 +292,27 @@ export function NpiDashboardBriefs({
   )
   return (
     <div className="npi-dashboard-briefs">
-      <BriefList rows={todos} kind="todos" onOpen={onOpen} />
+      <div>
+        {expanded && !data && <p role="status">正在读取全部待办…</p>}
+        {data?.error && (
+          <p role="alert">
+            未能读取全部待办，当前仅显示预览。
+            <button
+              className="npi-project-link"
+              onClick={() => retry((n) => n + 1)}
+            >
+              重试
+            </button>
+          </p>
+        )}
+        <BriefList
+          rows={todos}
+          total={todoCount}
+          onExpand={setExpanded}
+          kind="todos"
+          onOpen={onOpen}
+        />
+      </div>
       <BriefList rows={warnings} kind="warnings" onOpen={onOpen} />
     </div>
   )

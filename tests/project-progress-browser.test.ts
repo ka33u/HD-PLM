@@ -191,6 +191,16 @@ try {
         .locator('.pm-scroll')
         .evaluate((el) => el.scrollWidth <= el.clientWidth),
     )
+    const todos = p.getByRole('region', { name: '今日待办' })
+    await expect(todos.locator('[data-brief-id]')).toHaveCount(5)
+    const [expanded] = await Promise.all([
+      p.waitForResponse((r) => r.url().includes('/dashboard?include=todos')),
+      todos.getByRole('button', { name: '查看全部待办' }).click(),
+    ])
+    assert.equal(expanded.status(), 200)
+    await expect(todos.locator('[data-brief-id]').nth(5)).toBeVisible()
+    await todos.getByRole('button', { name: '收起待办' }).click()
+    await expect(todos.locator('[data-brief-id]')).toHaveCount(5)
     const [projects, tasks] = await download(p, 'projects')
     assert.equal(projects!.rowCount, 32)
     assert.equal(tasks!.rowCount, 48)
