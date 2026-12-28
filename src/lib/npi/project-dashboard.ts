@@ -10,7 +10,13 @@ export type ProjectFilter =
 type DashboardProject = {
   id: string
   name: string
-  profile?: { motorType?: string; motorCode?: string; customer?: string }
+  profile?: {
+    motorType?: string
+    motorCode?: string
+    customer?: string
+    description?: string
+    application?: string
+  }
   technicalOwnerId?: string
   motorModel: string
   code: string
@@ -91,9 +97,22 @@ export function selectDashboardProjects<T extends DashboardProject>(
       (p) =>
         projectMatchesFilter(p, options.filter, options.day) &&
         (!options.exceptionsOnly || isExceptional(p)) &&
-        `${p.name} ${p.profile?.motorType || ''} ${p.motorModel} ${p.code} ${p.profile?.motorCode || ''} ${p.profile?.customer || ''} ${options.people?.get(p.technicalOwnerId || '') || ''} ${options.people?.get(p.manufacturingOwnerId) || ''}`
-          .toLowerCase()
-          .includes(search),
+        (!search ||
+          [
+            p.name,
+            p.profile?.motorType,
+            p.motorModel,
+            p.code,
+            p.profile?.motorCode,
+            p.profile?.customer,
+            options.people?.get(p.technicalOwnerId || ''),
+            options.people?.get(p.manufacturingOwnerId),
+            p.profile?.application,
+            p.profile?.description,
+          ]
+            .join(' ')
+            .toLowerCase()
+            .includes(search)),
     )
     .sort(
       (a, b) =>

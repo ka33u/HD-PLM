@@ -35,6 +35,8 @@ const types = [
   '磁阻电机',
   '直驱电机',
 ]
+const projectNote =
+  '交货前确认端盖开孔。\n图纸号 ' + 'REV-B'.repeat(65) + '\n客户要求带载复测。'
 const ids: string[] = []
 for (let i = 0; i < 28; i++) {
   const index = i % 5
@@ -52,6 +54,11 @@ for (let i = 0; i < 28; i++) {
       motorCode: '0000' + (i + 1),
       orderQuantity: String(i + 3),
       customer: i === 0 ? '=样机验证' : '客户' + i,
+      description: i === 0 ? projectNote : i === 26 ? '独立项目备忘' : '',
+      application: i === 0 ? '输送带驱动' : '',
+      ...(i === 0
+        ? { ratedPowerKw: '55', ratedVoltageV: '380', poles: '4' }
+        : {}),
       requiredKitDate: offset(i - 4),
       prototypeRequiredDate: offset(i - 1),
     },
@@ -191,6 +198,15 @@ try {
         .locator('.pm-scroll')
         .evaluate((el) => el.scrollWidth <= el.clientWidth),
     )
+    const toggle = row.getByRole('button', { name: '项目备注 00001' })
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await toggle.click()
+    const notePanel = p.getByRole('region', { name: '00001 的项目备注' })
+    await expect(notePanel).toBeVisible()
+    assert.equal(await notePanel.textContent(), projectNote)
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await toggle.press('Enter')
+    await expect(notePanel).toHaveCount(0)
     const todos = p.getByRole('region', { name: '今日待办' })
     await expect(todos.locator('[data-brief-id]')).toHaveCount(5)
     const [expanded] = await Promise.all([
@@ -221,6 +237,11 @@ try {
     )
     assert.equal(projects!.getCell('AC6').value, '=样机验证')
     assert.equal(projects!.getCell('AD6').value, 3)
+    assert.equal(projects!.getCell('AI5').value, '项目备注')
+    assert.equal(projects!.getCell('AI6').value, projectNote)
+    assert.equal(projects!.getCell('AJ6').value, 55)
+    assert.equal(projects!.getCell('AK6').value, 380)
+    assert.equal(projects!.getCell('AL6').value, 4)
     assert.ok(projects!.autoFilter)
     assert.equal(projects!.views[0]!.state, 'frozen')
     assert.equal(tasks!.getColumn('E').values.includes('PART-1'), true)
@@ -262,7 +283,16 @@ try {
     const [all] = await download(p, 'all')
     assert.equal(all!.rowCount, 33)
     assert.equal(all!.getCell('B33').value, '00028')
-    await p.getByLabel('模块项目搜索').fill('nextMfg')
+    const search = p.getByLabel('模块项目搜索')
+    for (const query of ['带载复测', '输送带驱动']) {
+      await search.fill(query)
+      await expect(p.locator('.pm-table tbody tr')).toHaveCount(1)
+      await expect(p.locator('.pm-table tbody tr')).toHaveAttribute(
+        'data-project-id',
+        id,
+      )
+    }
+    await search.fill('nextMfg')
     await expect(p.locator('.pm-table tbody tr')).toHaveCount(1)
     await p.context().close()
   })
@@ -279,6 +309,22 @@ try {
     const [scoped] = await download(p, 'department')
     assert.equal(scoped!.rowCount, 32)
     assert.equal(scoped!.getColumn('B').values.includes('00027'), false)
+    await p.setViewportSize({ width: 320, height: 844 })
+    const toggle = p.getByRole('button', { name: '项目备注 00001' })
+    await expect(p.locator('.pm-note-toggle')).toHaveCount(1)
+    await toggle.click()
+    const panel = p.getByRole('region', { name: '00001 的项目备注' })
+    await expect(panel).toBeVisible()
+    assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    assert.ok(
+      await p.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    )
+    await toggle.click()
+    await p.getByLabel('模块项目搜索').fill('独立项目备忘')
+    await expect(p.locator('.pm-table tbody tr')).toHaveCount(0)
+    await p.setViewportSize({ width: 390, height: 844 })
     await p.goto(root + '/npi?view=dashboard')
     await expect(p.locator('.pm-kpis')).toBeVisible()
     await p.screenshot({ path: 'runtime/test-evidence/phone-board.png' })

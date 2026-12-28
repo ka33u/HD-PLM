@@ -111,3 +111,11 @@ test('ordinary module navigation does not invent a project or retain a focus', (
   assert.equal(read('/npi?view=reports').view, 'dashboard')
   assert.equal(read(`/npi?view=bom&project=${projectId}`).tab, 'bom')
 })
+
+test('record links keep focus only inside the project documents tab', () => {
+  const url = projectLocation(projectId, 'files', 'projects', null, itemId)
+  assert.equal(read(url).recordId, itemId)
+  assert.equal(read(url).itemId, undefined)
+  assert.equal(read(url.replace('tab=files', 'tab=bom')).recordId, undefined)
+  assert.equal(read(url.replace(itemId, 'invalid')).recordId, undefined)
+})

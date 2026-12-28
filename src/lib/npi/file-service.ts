@@ -5,7 +5,7 @@ import { ownsWork } from './work-ownership'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { and, desc, eq, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '../db'
 import { users } from '../db/schema/users'
 import * as s from '../db/schema/npi'
@@ -20,6 +20,7 @@ import {
   versionCheck,
 } from './service'
 import { requireLifecycleOwner } from './lifecycle-service'
+import type { LifecycleKind } from './lifecycle'
 import type { Actor } from './service'
 import type { TransactionClient } from '../db'
 type Run = TransactionClient | typeof db
@@ -278,6 +279,218 @@ export async function listFiles(userId: string, scope: FileScope) {
   }
 }
 export type NpiFileList = Awaited<ReturnType<typeof listFiles>>
+
+type DocumentKind = Exclude<FileScope['kind'], 'project'>
+type DocumentRecord = {
+  id: string
+  kind: DocumentKind
+  stage?: LifecycleKind
+  title: string
+  summary: string
+  date: string | null
+  author: string
+  status: string
+  inactive: boolean
+  updatedAt: Date
+  files: NpiFile[]
+}
+export type ProjectDocuments = {
+  projectId: string
+  canUpload: boolean
+  canArchive: boolean
+  files: NpiFile[]
+  records: DocumentRecord[]
+}
+
+// Project visibility is required even for users who can access an individual
+// task or department record. Never transfer its files to the project scope.
+export async function projectDocuments(
+  userId: string,
+  id: string,
+): Promise<ProjectDocuments> {
+  return db.transaction(
+    async (tx) => {
+      const actor = await getActor(userId, tx)
+      const { project, canUpload, canArchive } = await access(tx, actor, {
+        kind: 'project',
+        id: uuidValue(id),
+      })
+      const projectId = project.programId
+      const files: NpiFile[] = []
+      const records: DocumentRecord[] = []
+      const linked: Record<DocumentKind, Map<string, NpiFile[]>> = {
+        lifecycle: new Map(),
+        quality: new Map(),
+        process: new Map(),
+        issue: new Map(),
+        tracking: new Map(),
+      }
+      const rows = await query(tx)
+        .where(eq(s.npiAttachments.programId, projectId))
+        .orderBy(desc(s.npiAttachments.createdAt), desc(s.npiAttachments.id))
+      for (const row of rows) {
+        const f = row.file
+        // Only accept unambiguous references. Source queries below verify
+        // that both sides belong to this project before exposing metadata.
+        if (
+          [
+            f.lifecycleRecordId,
+            f.qualityRecordId,
+            f.processRecordId,
+            f.trackingItemId,
+            f.issueId,
+          ].filter(Boolean).length > 1
+        )
+          continue
+        const scope = scopeOf(row)
+        if (scope.kind === 'project') {
+          files.push(summary(row))
+          continue
+        }
+        const bucket = linked[scope.kind]
+        const group = bucket.get(scope.id) || []
+        group.push(summary(row))
+        bucket.set(scope.id, group)
+      }
+      function add(
+        kind: DocumentKind,
+        row: Omit<DocumentRecord, 'kind' | 'files' | 'inactive'>,
+        inactive: boolean,
+      ) {
+        const attachments = linked[kind].get(row.id) || []
+        const newest = attachments[0]?.createdAt
+        records.push({
+          ...row,
+          kind,
+          inactive,
+          files: attachments,
+          author: row.author || '未命名',
+          updatedAt: newest && newest > row.updatedAt ? newest : row.updatedAt,
+        })
+      }
+      // Include notes without attachments. Keep measurement arrays and other
+      // historical form details behind the existing record detail view.
+      const l = s.npiLifecycleRecords
+      const notes = await tx
+        .select({
+          id: l.id,
+          title: l.title,
+          stage: l.kind,
+          status: l.status,
+          updatedAt: l.updatedAt,
+          author: users.name,
+          date: sql<
+            string | null
+          >`coalesce(${l.performedDate}, ${l.plannedDate})::text`,
+          summary: sql<string>`coalesce(nullif(${l.data}->'fields'->>'summary',''), ${l.data}->'fields'->>'observations', '')`,
+        })
+        .from(l)
+        .innerJoin(users, eq(users.id, l.updatedBy))
+        .where(eq(l.programId, projectId))
+      for (const r of notes) add('lifecycle', r, r.status === 'cancelled')
+
+      // At most one indexed metadata read per additional source type.
+      if (linked.quality.size) {
+        const q = s.npiQualityRecords
+        const entries = await tx
+          .select({
+            id: q.id,
+            title: q.title,
+            status: q.status,
+            updatedAt: q.updatedAt,
+            author: users.name,
+            date: q.performedDate,
+            summary: sql<string>`concat_ws(' · ', nullif(${q.data}->>'reportNo',''), nullif(${q.data}->>'materialCode',''), nullif(${q.data}->>'findings',''))`,
+          })
+          .from(q)
+          .innerJoin(users, eq(users.id, q.updatedBy))
+          .where(
+            and(
+              eq(q.programId, projectId),
+              inArray(q.id, [...linked.quality.keys()]),
+            ),
+          )
+        for (const r of entries) add('quality', r, r.status === 'voided')
+      }
+      if (linked.process.size) {
+        const p = s.npiProcessRecords
+        const entries = await tx
+          .select({
+            id: p.id,
+            title: p.title,
+            status: p.status,
+            updatedAt: p.updatedAt,
+            author: users.name,
+            date: sql<
+              string | null
+            >`coalesce(${p.completedDate},${p.followDate})::text`,
+            summary: sql<string>`concat_ws(' · ', nullif(${p.part},''),coalesce(nullif(${p.latestNote},''),nullif(${p.description},'')))`,
+          })
+          .from(p)
+          .innerJoin(users, eq(users.id, p.updatedBy))
+          .where(
+            and(
+              eq(p.programId, projectId),
+              inArray(p.id, [...linked.process.keys()]),
+            ),
+          )
+        for (const r of entries) add('process', r, r.status === 'voided')
+      }
+      if (linked.issue.size) {
+        const i = s.npiIssues
+        const entries = await tx
+          .select({
+            id: i.id,
+            title: i.title,
+            status: i.state,
+            updatedAt: i.modifiedAt,
+            author: users.name,
+            date: sql<string>`(${i.createdAt} at time zone 'Asia/Shanghai')::date::text`,
+            summary: sql<string>`concat_ws(' · ',${i.number},${i.description})`,
+          })
+          .from(i)
+          .innerJoin(users, eq(users.id, i.createdBy))
+          .where(
+            and(
+              eq(i.programId, projectId),
+              inArray(i.id, [...linked.issue.keys()]),
+            ),
+          )
+        for (const r of entries) add('issue', r, r.status === 'Cancelled')
+      }
+      if (linked.tracking.size) {
+        const t = s.npiTrackingItems
+        const entries = await tx
+          .select({
+            id: t.id,
+            title: t.name,
+            updatedAt: t.createdAt,
+            date: t.actualCompleteDate,
+            author: users.name,
+            summary: t.specification,
+            status: sql<string>`case when not (${t.trackingEnabled} or ${t.affectsKit}) then 'archived' when ${t.actualCompleteDate} is not null then 'completed' else 'active' end`,
+          })
+          .from(t)
+          .innerJoin(users, eq(users.id, t.ownerId))
+          .where(
+            and(
+              eq(t.programId, projectId),
+              inArray(t.id, [...linked.tracking.keys()]),
+            ),
+          )
+        for (const r of entries) add('tracking', r, r.status === 'archived')
+      }
+      records.sort(
+        (a, b) =>
+          b.updatedAt.getTime() - a.updatedAt.getTime() ||
+          a.id.localeCompare(b.id),
+      )
+      return { projectId, canUpload, canArchive, files, records }
+    },
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
+  )
+}
+
 async function reviseProcessRecord(
   tx: TransactionClient,
   id: string,

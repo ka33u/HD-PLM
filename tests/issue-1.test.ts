@@ -505,7 +505,9 @@ try {
       422,
     )
     const department = await call('admin', '/departments', 'POST', body)
-    await db.execute(sql`update npi_user_roles set department_id=null where user_id=${actors.manufacturing!.id}`)
+    await db.execute(
+      sql`update npi_user_roles set department_id=null where user_id=${actors.manufacturing!.id}`,
+    )
     const manufacturing = await call('admin', '/departments', 'POST', {
       ...body,
       name: '制造一组',
@@ -743,6 +745,9 @@ try {
         )
         await page.getByRole('tab', { name: '资料与记录', exact: true }).click()
         const files = page.getByRole('region', { name: '附件资料' })
+        await files
+          .getByRole('button', { name: '上传项目资料', exact: true })
+          .click()
         await files
           .getByLabel('选择文件或照片', { exact: true })
           .setInputFiles({

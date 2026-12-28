@@ -499,6 +499,7 @@
   border-color: #8cace0;
 }
 .npi-tabs {
+  overflow-x: auto;
   background: transparent !important;
   gap: 8px;
   border-bottom: 1px solid var(--npi-line);
@@ -509,6 +510,8 @@
   padding: 0 !important;
 }
 .npi-tabs button {
+  flex-shrink: 0;
+  white-space: nowrap;
   padding: 12px 20px !important;
   border-radius: 0 !important;
   font-size: 15px;
@@ -806,6 +809,12 @@
     flex-wrap: wrap;
   }
 }
+@media (max-width: 1100px) {
+  .npi-tabs button {
+    padding: 11px 13px !important;
+    font-size: 14px;
+  }
+}
 @media (max-width: 760px) {
   .npi-sidebar {
     position: static;
@@ -927,14 +936,6 @@
   }
   .npi-date-card small {
     grid-column: 1/-1;
-  }
-  .npi-tabs {
-    overflow: auto;
-  }
-  .npi-tabs button {
-    padding: 11px 13px !important;
-    white-space: nowrap;
-    font-size: 14px;
   }
   .npi-form-grid {
     grid-template-columns: 1fr;
@@ -1262,39 +1263,6 @@
 .npi-panel {
   border-radius: 8px;
 }
-.npi-project-summary {
-  padding: 22px 24px 18px;
-  margin-bottom: 16px;
-  border: 1px solid var(--npi-line);
-  border-radius: 9px;
-  background: linear-gradient(120deg, #fff, #f3f8ff);
-}
-.npi-project-summary .npi-heading {
-  margin-bottom: 14px;
-  flex-wrap: wrap;
-}
-.npi-project-summary .npi-heading > div:first-child {
-  flex: 1;
-  min-width: 220px;
-}
-.npi-project-facts {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 14px;
-  margin: 0;
-  border-top: 1px solid #e4ecf5;
-  padding-top: 13px;
-}
-.npi-project-facts dt,
-.npi-info-grid dt {
-  font-size: 12px;
-  color: var(--npi-muted);
-}
-.npi-project-facts dd {
-  margin: 3px 0 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
 .npi-overview-top {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(230px, 1fr);
@@ -1376,23 +1344,6 @@
 .npi-overview-target span {
   font-size: 12px;
   color: var(--npi-muted);
-}
-.npi-info-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  margin: 0;
-  padding: 0 22px 22px;
-  gap: 18px 24px;
-}
-.npi-info-grid > div {
-  display: grid;
-  grid-template-columns: 100px 1fr;
-  gap: 8px;
-  min-width: 0;
-}
-.npi-info-grid dd {
-  margin: 0;
-  overflow-wrap: anywhere;
 }
 .npi-file-brief,
 .npi-recent-events,
@@ -1654,11 +1605,6 @@
   .project-list td {
     padding: 13px 16px;
   }
-  .npi-project-summary {
-    position: sticky;
-    top: 0;
-    z-index: 10;
-  }
   .npi-heading h1 {
     font-size: 27px;
   }
@@ -1667,24 +1613,11 @@
   .npi-overview-top {
     grid-template-columns: 1fr;
   }
-  .npi-project-facts {
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .npi-info-grid {
-    grid-template-columns: 1fr;
-  }
   .npi-kit-metrics {
     grid-template-columns: repeat(3, 1fr);
   }
 }
 @media (max-width: 760px) {
-  .npi-project-summary {
-    padding: 16px;
-  }
-  .npi-project-facts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    font-size: 12px;
-  }
   .npi-overview-grid,
   .npi-dashboard-briefs {
     grid-template-columns: 1fr;
@@ -1740,12 +1673,6 @@
   }
 }
 @media (min-width: 761px) {
-  .npi-project-summary {
-    padding: 16px 20px 14px;
-  }
-  .npi-project-summary .npi-heading {
-    margin-bottom: 10px;
-  }
   .npi-timeline {
     padding: 12px 20px;
     margin-bottom: 10px;
@@ -1766,9 +1693,6 @@
   }
   .npi-overview-target {
     padding: 18px 22px;
-  }
-  .npi-info-grid {
-    gap: 12px 20px;
   }
   .npi-kit-dates {
     margin: 16px 0 12px;
@@ -2445,4 +2369,22 @@
 }
 .npi-department-members input {
   width: auto;
+}
+
+.npi-project-subtabs {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+.npi-project-subtabs button {
+  border: 1px solid #dce5f0;
+  background: white;
+  padding: 7px 14px;
+  border-radius: 5px;
+  color: #586e88;
+}
+.npi-project-subtabs button[aria-pressed='true'] {
+  color: #245fb6;
+  border-color: #aac4ec;
+  background: #edf4ff;
 }

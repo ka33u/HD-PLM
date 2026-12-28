@@ -12,7 +12,7 @@ export const profileFields = [
   { key: 'ratedPowerKw', label: '额定功率（kW）', max: 19, kind: 'decimal' },
   { key: 'ratedVoltageV', label: '额定电压（V）', max: 19, kind: 'decimal' },
   { key: 'poles', label: '极数', max: 6, kind: 'integer' },
-  { key: 'description', label: '项目说明', max: 4000, kind: 'textarea' },
+  { key: 'description', label: '项目备注', max: 4000, kind: 'textarea' },
 ] as const
 const allFields = [...orderFields, ...profileFields]
 export type ProfileKey = (typeof allFields)[number]['key']

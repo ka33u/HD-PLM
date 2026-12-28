@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useMemo, useState } from 'react'
-import { Download, Search, RotateCcw } from 'lucide-react'
+import { ChevronDown, Download, Search, RotateCcw } from 'lucide-react'
 import { selectDashboardProjects } from '../../lib/npi/project-dashboard'
 import type { ProjectFilter } from '../../lib/npi/project-dashboard'
 import {
@@ -115,6 +115,7 @@ export function ProjectProgressTable({
   onOpen: OpenProject
   directory?: boolean
 }) {
+  const [noteId, setNoteId] = useState<string | null>(null)
   return (
     <div className="pm-scroll">
       <table className="pm-table" aria-label={label}>
@@ -149,7 +150,7 @@ export function ProjectProgressTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map(
+          {rows.flatMap(
             ({
               p,
               owner,
@@ -167,8 +168,8 @@ export function ProjectProgressTable({
               const title = projectTitle(p)
               const order = [
                 p.code,
-                p.profile.customer,
                 p.profile.orderQuantity ? p.profile.orderQuantity + ' 台' : '',
+                p.profile.customer,
               ]
                 .filter(Boolean)
                 .join(' · ')
@@ -188,19 +189,38 @@ export function ProjectProgressTable({
               ]
                 .filter(Boolean)
                 .join(' · ')
-              return (
+              const hasNote = !!p.profile.description?.trim()
+              const expanded = hasNote && noteId === p.id
+              const notePanelId = 'pm-note-' + p.id
+              return [
                 <tr key={p.id} data-project-id={p.id} data-state={p.riskStatus}>
                   <td className="pm-project">
-                    <button
-                      className="pm-link pm-title"
-                      title={title}
-                      aria-description={title + ' · ' + order}
-                      aria-label={directory ? '项目详情 ↗' : title}
-                      onClick={() => onOpen(p.id, 'overview')}
-                    >
-                      {title}
-                    </button>
-                    <small title={order}>{order}</small>
+                    <div className="pm-project-caption">
+                      <button
+                        className="pm-link pm-title"
+                        title={title}
+                        aria-description={title + ' · ' + order}
+                        aria-label={directory ? '项目详情 ↗' : title}
+                        onClick={() => onOpen(p.id, 'overview')}
+                      >
+                        {title}
+                      </button>
+                      <small title={order}>{order}</small>
+                      {hasNote && (
+                        <button
+                          type="button"
+                          className="pm-note-toggle"
+                          aria-label={'项目备注 ' + p.code}
+                          aria-expanded={expanded}
+                          aria-controls={expanded ? notePanelId : undefined}
+                          title={expanded ? '收起项目备注' : '展开项目备注'}
+                          onClick={() => setNoteId(expanded ? null : p.id)}
+                        >
+                          备注
+                          <ChevronDown size={12} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
                   </td>
                   <td className="pm-step">
                     <ProjectStage stage={p.currentNpiStage} />
@@ -337,8 +357,22 @@ export function ProjectProgressTable({
                       <small title={note}>{note || '无未结问题'}</small>
                     )}
                   </td>
-                </tr>
-              )
+                </tr>,
+                expanded && (
+                  <tr key={notePanelId} className="pm-note-row">
+                    <td colSpan={9}>
+                      <div
+                        id={notePanelId}
+                        role="region"
+                        aria-label={p.code + ' 的项目备注'}
+                        tabIndex={0}
+                      >
+                        {p.profile.description}
+                      </div>
+                    </td>
+                  </tr>
+                ),
+              ]
             },
           )}
         </tbody>
@@ -487,7 +521,7 @@ export function ProgressFilters({
             maxLength={200}
             aria-label={directory ? '模块项目搜索' : '搜索项目'}
             value={search}
-            placeholder="型号、编号、客户、负责人"
+            placeholder="型号、编号、客户、负责人、备注、用途"
             onChange={(e) => setSearch(e.target.value)}
           />
         </label>

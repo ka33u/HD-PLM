@@ -146,6 +146,9 @@ app.onError((error, c) => {
     500,
   )
 })
+app.get('/projects/:id/documents', async (c) =>
+  c.json(await files.projectDocuments(c.get('userId'), c.req.param('id'))),
+)
 app.get('/files/:kind/:targetId', async (c) =>
   c.json(
     await files.listFiles(

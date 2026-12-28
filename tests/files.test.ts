@@ -1,4 +1,7 @@
 import { manufacturingTestDepartments } from './helpers/manufacturing-department'
+import { lifecyclePayload, photoForm } from './helpers/lifecycle-fixture'
+import { today } from '../src/lib/npi/domain'
+import type { ProjectDocuments } from '../src/lib/npi/file-service'
 import 'dotenv/config'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -30,6 +33,9 @@ for (const role of [
   'procurement',
   'supervisor',
   'otherBuyer',
+  'quality',
+  'process',
+  'unassigned',
 ]) {
   const id = crypto.randomUUID()
   await db.insert(users).values({
@@ -40,7 +46,12 @@ for (const role of [
   })
   await db.insert(schema.npiUserRoles).values({
     userId: id,
-    role: role === 'otherBuyer' ? 'procurement' : (role as 'technical'),
+    role:
+      role === 'otherBuyer'
+        ? 'procurement'
+        : role === 'unassigned'
+          ? 'technical'
+          : (role as 'technical'),
   })
   actors[role] = { id, token: (await createSession(id)).sessionToken }
 }
@@ -299,6 +310,245 @@ try {
       list.files.find((f: { id: string }) => f.id === file).archiveReason,
       '新版替代',
     )
+  })
+  const path = `/projects/${project}/documents`
+  const read = async (role = 'technical'): Promise<ProjectDocuments> => {
+    const res = await call(role, path)
+    assert.equal(res.status, 200)
+    return res.json()
+  }
+  await test('project documents link text, evidence and report analysis by record, including edits and inactive history', async () => {
+    const testId = crypto.randomUUID(),
+      note = crypto.randomUUID()
+    const stage = (id: string, data: unknown) =>
+      call('technical', `/projects/${project}/lifecycle/${id}`, 'PUT', data)
+    const record = lifecyclePayload('test')
+    assert.equal(
+      (await stage(testId, { ...record, action: 'record', expectedVersion: 0 }))
+        .status,
+      200,
+    )
+    assert.equal(
+      (
+        await stage(note, {
+          ...lifecyclePayload('design'),
+          action: 'submit',
+          expectedVersion: 0,
+        })
+      ).status,
+      200,
+    )
+    const form = upload(
+      crypto.randomUUID(),
+      '空载试验.pdf',
+      'report',
+      pdf,
+      '空载报告',
+    )
+    form.set('expectedRecordVersion', '1')
+    form.set('analysis', '空载电流与噪声均符合要求')
+    form.set('conclusion', 'pass')
+    const uploaded = await call(
+      'technical',
+      '/files/lifecycle/' + testId,
+      'POST',
+      form,
+    )
+    assert.equal(uploaded.status, 201)
+    const reportId = (await uploaded.json()).id
+    const evidence = upload(
+      crypto.randomUUID(),
+      '现场记录.pdf',
+      'evidence',
+      pdf,
+      '仪器读数',
+    )
+    evidence.set('expectedRecordVersion', '2')
+    assert.equal(
+      (await call('technical', '/files/lifecycle/' + testId, 'POST', evidence))
+        .status,
+      201,
+    )
+    const docs = await read()
+    assert.equal(docs.projectId, project)
+    assert.ok(docs.canUpload && docs.canArchive)
+    assert.doesNotMatch(
+      JSON.stringify(docs),
+      /storageKey|requestHash|requestId|fileHash/,
+    )
+    const direct = await (
+      await call('technical', '/files/project/' + project)
+    ).json()
+    assert.deepEqual(
+      docs.files.map((f) => f.id).sort(),
+      direct.files.map((f: { id: string }) => f.id).sort(),
+    )
+    assert.ok(
+      docs.files.some((f) => f.id === file && f.archiveReason === '新版替代'),
+    )
+    assert.ok(!docs.files.some((f) => f.id === reportId))
+    const entry = docs.records.find((r) => r.id === testId)!
+    assert.equal(entry.kind, 'lifecycle')
+    assert.equal(entry.stage, 'test')
+    assert.equal(entry.summary, record.data.fields.summary)
+    assert.equal(entry.files.length, 2)
+    const report = entry.files.find((f) => f.id === reportId)!
+    assert.equal(report.analysis, '空载电流与噪声均符合要求')
+    assert.equal(report.conclusion, 'pass')
+    assert.ok(
+      entry.files.some(
+        (f) => f.category === 'evidence' && f.title === '仪器读数',
+      ),
+    )
+    const plain = docs.records.find((r) => r.id === note)!
+    assert.equal(plain.files.length, 0)
+    assert.equal(plain.inactive, false)
+    assert.equal(plain.status, 'submitted')
+    assert.equal(
+      (
+        await stage(testId, {
+          ...record,
+          title: '空载复核',
+          action: 'record',
+          expectedVersion: 3,
+        })
+      ).status,
+      200,
+    )
+    assert.equal(
+      (
+        await call('technical', '/file-archive/' + reportId, 'POST', {
+          reason: '复测替代',
+          expectedRecordVersion: 4,
+        })
+      ).status,
+      200,
+    )
+    assert.equal(
+      (
+        await stage(testId, {
+          action: 'cancel',
+          reason: '重新验证',
+          expectedVersion: 5,
+        })
+      ).status,
+      200,
+    )
+    const latest = (await read()).records.filter((r) => r.id === testId)
+    assert.equal(latest.length, 1)
+    assert.equal(latest[0]!.title, '空载复核')
+    assert.equal(latest[0]!.inactive, true)
+    assert.equal(
+      latest[0]!.files.find((f) => f.id === reportId)?.archiveReason,
+      '复测替代',
+    )
+    assert.equal(
+      (await call('supervisor', '/file-content/' + reportId)).status,
+      200,
+    )
+  })
+  await test('source-specific permissions never grant project-wide access, and parent links stay project-scoped', async () => {
+    const q = crypto.randomUUID(),
+      p = crypto.randomUUID()
+    assert.equal(
+      (
+        await call('quality', '/quality/projects/' + project, 'POST', {
+          id: q,
+          kind: 'sample',
+          title: '样机质量报告',
+          version: 0,
+          data: { reportNo: 'Q-73' },
+        })
+      ).status,
+      200,
+    )
+    assert.equal(
+      (
+        await call('process', '/process/projects/' + project, 'POST', {
+          id: p,
+          kind: 'process',
+          title: '工艺验证',
+          ownerId: actors.process!.id,
+          dueDate: today(),
+          expectedVersion: 0,
+          action: 'save',
+        })
+      ).status,
+      200,
+    )
+    const empty = await read()
+    assert.ok(!empty.records.some((r) => [q, p].includes(r.id)))
+    for (const [kind, id] of [
+      ['quality', q],
+      ['process', p],
+    ] as const) {
+      assert.equal(
+        (await call(kind, `/files/${kind}/${id}`, 'POST', photoForm(1))).status,
+        201,
+      )
+    }
+    for (const role of [
+      'procurement',
+      'otherBuyer',
+      'quality',
+      'process',
+      'unassigned',
+    ]) {
+      assert.equal((await call(role, path)).status, 403)
+    }
+    const docs = await read('supervisor')
+    assert.ok(!docs.canUpload && !docs.canArchive)
+    assert.deepEqual((await read('manufacturing')).records, docs.records)
+    for (const [kind, id] of [
+      ['issue', issue],
+      ['tracking', tracking],
+      ['quality', q],
+      ['process', p],
+    ]) {
+      const group = docs.records.find((r) => r.kind === kind && r.id === id)!
+      assert.equal(group.files.length, 1)
+      assert.equal(group.inactive, false)
+      assert.ok(!docs.files.some((f) => f.id === group.files[0]!.id))
+    }
+    const other = await call('technical', '/projects', 'POST', {
+      name: '资料隔离',
+      motorModel: 'OTHER',
+      technicalOwnerId: actors.technical!.id,
+      manufacturingOwnerId: actors.manufacturing!.id,
+      requiredKitDate: today(),
+      prototypeRequiredDate: today(),
+    })
+    assert.equal(other.status, 201)
+    const otherId = (await other.json()).id
+    // Simulate a broken legacy parent reference. It must not become a direct upload.
+    const bad = docs.records.find((r) => r.id === p)!.files[0]!
+    await db
+      .update(schema.npiAttachments)
+      .set({ programId: otherId })
+      .where(eq(schema.npiAttachments.id, bad.id))
+    try {
+      const isolated = await (
+        await call('technical', '/projects/' + otherId + '/documents')
+      ).json()
+      assert.deepEqual(isolated.files, [])
+      assert.deepEqual(isolated.records, [])
+    } finally {
+      await db
+        .update(schema.npiAttachments)
+        .set({ programId: project })
+        .where(eq(schema.npiAttachments.id, bad.id))
+    }
+    await db
+      .update(schema.npiProjects)
+      .set({ currentNpiStage: 'completed' })
+      .where(eq(schema.npiProjects.programId, project))
+    const closed = await read()
+    assert.ok(!closed.canUpload && !closed.canArchive && closed.records.length)
+    await db
+      .update(schema.npiProjects)
+      .set({ deletedAt: new Date() })
+      .where(eq(schema.npiProjects.programId, project))
+    assert.equal((await call('technical', path)).status, 404)
   })
 } finally {
   await closeDatabase()

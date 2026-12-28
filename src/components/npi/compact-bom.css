@@ -1,23 +1,4 @@
 /* The BOM is a working grid: one line per item, secondary fields in its detail dialog. */
-.npi-bom-layout .npi-project-summary {
-  position: static;
-  padding: 12px 18px;
-  margin-bottom: 10px;
-}
-.npi-bom-layout .npi-project-summary .npi-heading {
-  margin-bottom: 6px;
-}
-.npi-bom-layout .npi-project-summary h1 {
-  font-size: 21px;
-}
-.npi-bom-layout .npi-project-summary .npi-heading p {
-  margin: 4px 0;
-}
-.npi-bom-layout .npi-project-facts {
-  padding-top: 8px;
-  gap: 8px;
-  font-size: 12px;
-}
 .npi-bom-focus > .npi-project-summary,
 .npi-bom-focus > .npi-back,
 .npi-bom-focus [role='tablist'] {
@@ -336,15 +317,6 @@
   .npi-bom-workspace .npi-panel-title {
     align-items: flex-start;
     flex-direction: column;
-  }
-  .npi-bom-layout .npi-project-summary {
-    padding: 10px 12px;
-  }
-  .npi-bom-layout .npi-project-summary h1 {
-    font-size: 18px;
-  }
-  .npi-bom-layout .npi-project-facts {
-    display: none;
   }
   .npi-bom-toolbar .npi-bom-search {
     width: 100%;

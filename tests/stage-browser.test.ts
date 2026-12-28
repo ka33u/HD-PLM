@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium, expect } from '@playwright/test'
@@ -347,6 +348,202 @@ try {
       await expect(p.getByRole('button', { name: /推进阶段 ·/ })).toHaveCount(0)
       await c.close()
     }
+  })
+  await test('project files immediately reflect prototype test reports and notes, with one editable source and read-only access for supervisors', async () => {
+    const id = await f.project()
+    const path = `/projects/${id}`
+    const projectUrl = `${root}/npi?view=projects&project=${id}`
+    const noteId = crypto.randomUUID()
+    await f.call('technical', `${path}/lifecycle/${noteId}`, 'PUT', {
+      expectedVersion: 0,
+      action: 'record',
+      kind: 'design',
+      title: '设计评审纪要',
+      performedDate: today(),
+      data: { fields: { summary: '确认样机验收条件。' } },
+    })
+    for (const stage of ['manufacturing', 'prototype', 'test']) {
+      await f.call('technical', path + '/stage', 'PATCH', {
+        expectedVersion: (await f.detail(id)).version,
+        currentNpiStage: stage,
+        drawingCompleteDate: today(),
+      })
+    }
+    await page.goto(projectUrl + '&tab=overview')
+    await page.getByRole('button', { name: '新增记录', exact: true }).click()
+    const d = page.getByRole('dialog')
+    const title = '样机温升试验报告'
+    const summary = '额定负载运行两小时，绕组温升稳定。'
+    const revised = '复测温升 62 K，符合验收要求。'
+    const filename = 'TY160-RPT-017.pdf'
+    await expect(d.getByLabel('所属阶段')).toHaveValue('test')
+    await d.getByLabel('记录标题').fill(title)
+    await d.getByLabel('记录内容').fill(summary)
+    await d.getByRole('button', { name: '照片与附件（选填）' }).click()
+    await d.getByText('上传报告或其他文件', { exact: true }).click()
+    await d.getByLabel('选择文件或照片').setInputFiles({
+      name: filename,
+      mimeType: 'application/pdf',
+      buffer: processPdf,
+    })
+    await d.getByRole('button', { name: '上传资料', exact: true }).click()
+    await expect(d.getByText('资料已上传成功，无需重复上传。')).toBeVisible()
+    await d.getByRole('button', { name: '关闭', exact: true }).click()
+    await expect(d).toHaveCount(0)
+    const { records } = await f.call('technical', path + '/lifecycle')
+    assert.equal(records.length, 2)
+    const saved = records.find((r: { kind: string }) => r.kind === 'test')
+    assert.equal(saved.files, 1)
+    const selector = `article[data-record-id="${saved.id}"]`
+    const report = page.locator(selector)
+    const note = page.locator(`article[data-record-id="${noteId}"]`)
+    await page.getByRole('tab', { name: '资料与记录' }).click()
+    await expect(report).toContainText(title)
+    await expect(report).toContainText(summary)
+    await expect(report).toContainText(filename)
+    await expect(note).toContainText('确认样机验收条件。')
+    await page.screenshot({
+      path: shots + '/10-linked-reports.png',
+      fullPage: true,
+    })
+    const source = page.getByLabel('资料来源', { exact: true })
+    const search = page.getByLabel('搜索资料与记录', { exact: true })
+    await source.selectOption('design')
+    await expect(report).toHaveCount(0)
+    await expect(note).toBeVisible()
+    await source.selectOption('test')
+    await expect(report).toBeVisible()
+    await expect(note).toHaveCount(0)
+    await source.selectOption('all')
+    await search.fill('验收条件')
+    await expect(note).toBeVisible()
+    await expect(report).toHaveCount(0)
+    await search.fill('RPT-017')
+    await expect(note).toHaveCount(0)
+    const link = report.getByRole('link', { name: '下载文件' })
+    const { files } = await f.call('technical', `/files/lifecycle/${saved.id}`)
+    assert.equal(files.length, 1)
+    await expect(link).toHaveAttribute(
+      'href',
+      `/api/v1/npi/file-content/${files[0].id}`,
+    )
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      link.click(),
+    ])
+    assert.equal(download.suggestedFilename(), filename)
+    assert.deepEqual(await readFile(await download.path()), processPdf)
+    await search.clear()
+    await report.getByRole('button', { name: '查看原记录' }).click()
+    await expect(d.getByLabel('记录标题')).toHaveValue(title)
+    await d.getByLabel('记录内容').fill(revised)
+    await d.getByRole('button', { name: '保存记录', exact: true }).click()
+    await expect(d).toHaveCount(0)
+    await expect(report).toContainText(revised)
+    await expect(report).not.toContainText(summary)
+    await expect(link).toHaveCount(1)
+    await page.getByRole('tab', { name: '项目流程' }).click()
+    await page.getByRole('button', { name: '查看流程记录 ' + title }).click()
+    await expect(d.getByLabel('记录内容')).toHaveValue(revised)
+    await d.getByRole('button', { name: '关闭', exact: true }).click()
+    await page
+      .getByRole('button', { name: '查看附件 ' + title, exact: true })
+      .click()
+    await expect(report).toHaveAttribute('data-focused', 'true')
+    await expect(page).toHaveURL(new RegExp('tab=files&record=' + saved.id))
+    await page.reload()
+    await expect(report).toHaveAttribute('data-focused', 'true')
+    await expect(report.getByRole('button', { name: '归档资料' })).toHaveCount(
+      0,
+    )
+    await report.getByRole('button', { name: '查看原记录' }).click()
+    await d.getByRole('button', { name: '照片与附件（选填）' }).click()
+    await d.getByText('上传报告或其他文件', { exact: true }).click()
+    await d.getByLabel('文件分类').selectOption('report')
+    await d.getByLabel('报告分析').fill('第二轮实测温升低于设计限值。')
+    await d.getByLabel('报告结论').selectOption('pass')
+    await d.getByLabel('选择文件或照片').setInputFiles({
+      name: '温升复测报告.pdf',
+      mimeType: 'application/pdf',
+      buffer: processPdf,
+    })
+    await d.getByRole('button', { name: '上传资料', exact: true }).click()
+    await expect(d.getByText('资料已上传成功，无需重复上传。')).toBeVisible()
+    await d.getByRole('button', { name: '关闭', exact: true }).click()
+    await search.fill('第二轮实测')
+    await expect(report).toContainText('温升复测报告.pdf')
+    await expect(report).not.toContainText(filename)
+    await report.getByText('报告分析 · 通过').click()
+    await expect(report.getByText('第二轮实测温升低于设计限值。')).toBeVisible()
+    await search.clear()
+    await expect(link).toHaveCount(2)
+    await report.getByRole('button', { name: '查看原记录' }).click()
+    await d.getByRole('button', { name: '照片与附件（选填）' }).click()
+    const original = d.locator('.npi-file-card').filter({ hasText: filename })
+    await original.getByRole('button', { name: '归档资料' }).click()
+    await original.getByLabel('归档原因').fill('以第二轮实测报告为准')
+    await original.getByRole('button', { name: '确认归档' }).click()
+    await expect(d.getByText(/资料已归档/)).toBeVisible()
+    await d.getByRole('button', { name: '关闭', exact: true }).click()
+    await expect(link).toHaveCount(1)
+    await expect(report).not.toContainText(filename)
+    await page.getByLabel('含归档和作废').check()
+    await expect(report).toContainText(filename)
+    await expect(report).toContainText('以第二轮实测报告为准')
+    await page.getByLabel('含归档和作废').uncheck()
+    const nextNote = crypto.randomUUID()
+    await f.call('technical', path + '/lifecycle/' + nextNote, 'PUT', {
+      expectedVersion: 0,
+      action: 'record',
+      kind: 'trial',
+      title: '客户现场反馈',
+      performedDate: today(),
+      data: { fields: { summary: '另一个页面新增的客户试用记录。' } },
+    })
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event('visibilitychange')),
+    )
+    await expect(page.getByText('客户现场反馈', { exact: true })).toBeVisible()
+    const supervisor = await browser!.newContext({
+      viewport: { width: 390, height: 844 },
+    })
+    try {
+      await supervisor.addCookies([
+        { name: 'session', value: f.actors.supervisor!.token, url: root },
+      ])
+      const viewer = await supervisor.newPage()
+      viewer.setDefaultTimeout(10000)
+      viewer.on('pageerror', (e) => errors.push(e.message))
+      await viewer.goto(projectUrl + '&tab=files')
+      const mobileReport = viewer.locator(selector)
+      await expect(mobileReport).toContainText(revised)
+      await expect(
+        mobileReport.getByRole('link', { name: '下载文件' }),
+      ).toBeVisible()
+      await expect(
+        viewer.getByRole('button', { name: /上传资料|归档资料/ }),
+      ).toHaveCount(0)
+      assert(
+        await viewer.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      )
+      const activeTab = viewer.getByRole('tab', { name: '资料与记录' })
+      await expect(activeTab).toBeInViewport({ ratio: 0.95 })
+      await viewer.screenshot({
+        path: shots + '/11-mobile-linked-reports.png',
+        fullPage: true,
+      })
+      await mobileReport.getByRole('button', { name: '查看原记录' }).click()
+      const dialog = viewer.getByRole('dialog')
+      await expect(dialog.getByLabel('记录内容')).toBeDisabled()
+      await expect(
+        dialog.getByRole('button', { name: /保存记录|作废记录/ }),
+      ).toHaveCount(0)
+    } finally {
+      await supervisor.close()
+    }
+    assert.deepEqual(errors, [])
   })
   await context.close()
 } finally {

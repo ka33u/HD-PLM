@@ -1,94 +1,200 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { ChevronDown, NotebookText } from 'lucide-react'
 import type { NpiMetadata, ProjectDetail } from '../../lib/npi/service'
-export const dateGap = (actual: string | null, required: string) =>
-  actual
-    ? Math.round((Date.parse(actual) - Date.parse(required)) / 86400000)
-    : null
+import { projectTitle } from '../../lib/npi/project-identity'
+import { stageLabels } from './navigation'
+import './project-overview.css'
+
+function ProjectNote({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null)
+  const noteId = useId()
+  const [expanded, setExpanded] = useState(false)
+  const [clipped, setClipped] = useState(false)
+  useLayoutEffect(() => {
+    const node = ref.current
+    if (!node || expanded || !text) return
+    const measure = () => setClipped(node.scrollHeight > node.clientHeight + 1)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [expanded, text])
+  return (
+    <div className="npi-profile-note" data-empty={!text}>
+      <strong>
+        <NotebookText size={16} aria-hidden="true" />
+        项目备注
+      </strong>
+      <p id={noteId} ref={ref} data-expanded={expanded}>
+        {text || '未填写'}
+      </p>
+      {(clipped || expanded) && (
+        <button
+          type="button"
+          className="npi-profile-toggle"
+          aria-controls={noteId}
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? '收起备注' : '展开备注'}
+          <ChevronDown size={14} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  )
+}
+
+function Facts({ fields }: { fields: [string, string][] }) {
+  return (
+    <dl className="npi-profile-facts">
+      {fields.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd data-empty={!value}>{value || '未填写'}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 export function NpiProjectOverview({
   project,
   meta,
-  onEdit,
+  status,
+  children,
 }: {
   project: ProjectDetail
   meta: NpiMetadata
-  onEdit?: () => void
-  api: <T>(path: string, method?: string, data?: unknown) => Promise<T>
-  onTab: (tab: string) => void
-  onLocate: (id: string, type: 'manufacturing_node' | 'tracking_item') => void
+  status: ReactNode
+  children: ReactNode
 }) {
+  const [showDetails, setShowDetails] = useState(false)
+  const detailsId = useId()
+  const summary = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const node = summary.current
+    if (!node) return
+    // Long names or zoomed text must never pin the work area below the fold.
+    const measure = () => {
+      node.toggleAttribute(
+        'data-compact',
+        node.offsetHeight <= window.innerHeight / 3,
+      )
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    window.addEventListener('resize', measure)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [])
+  const { profile } = project
+  const note = profile.description.trim()
   const latest = project.imports.find((i) => i.id === project.activeBomImportId)
-  const owner = (id: string) =>
-    meta.users.find((u) => u.id === id)?.name || '未命名'
+  const owner = (id: string) => {
+    const user = meta.users.find((u) => u.id === id)
+    return user?.name || user?.email || '未命名'
+  }
   return (
-    <section className="npi-panel" aria-label="项目信息">
-      <div className="npi-panel-title">
-        <h2>项目信息</h2>
-        {onEdit && (
-          <button
-            className="npi-project-link"
-            onClick={onEdit}
-            aria-label="编辑概览项目信息"
-          >
-            编辑
-          </button>
-        )}
-      </div>
-      <dl className="npi-info-grid">
-        {[
-          ['项目编号', project.code],
-          ['电机型号', project.motorModel],
-          ['电机类型', project.profile.motorType || '未分类'],
-          [
-            '订单台数',
-            project.profile.orderQuantity
-              ? `${project.profile.orderQuantity} 台`
-              : '未填写',
-          ],
-          ...(!project.profile.motorType ? [['历史名称', project.name]] : []),
-          ['电机编码', project.profile.motorCode || '未填写'],
-          ['客户', project.profile.customer || '未填写'],
-          ['用途 / 应用场景', project.profile.application || '未填写'],
-          [
-            '额定功率',
-            project.profile.ratedPowerKw
-              ? `${project.profile.ratedPowerKw} kW`
-              : '未填写',
-          ],
-          [
-            '额定电压',
-            project.profile.ratedVoltageV
-              ? `${project.profile.ratedVoltageV} V`
-              : '未填写',
-          ],
-          ['极数', project.profile.poles || '未填写'],
-          ['创建人', project.createdBy ? owner(project.createdBy) : '未记录'],
-          [
-            '创建日期',
-            new Date(project.createdAt).toLocaleDateString('zh-CN', {
-              timeZone: 'Asia/Shanghai',
-            }),
-          ],
-          ['技术负责人', owner(project.technicalOwnerId)],
-          ['制造负责人', owner(project.manufacturingOwnerId)],
-          ['要求齐套日期', project.requiredKitDate],
-          [
-            '整机承诺完成',
-            project.kit.manufacturingCommittedKitDate || '待回复',
-          ],
-          [
-            '当前BOM版本',
-            latest
-              ? `V${latest.versionNo} · ${latest.rowCount} 项`
-              : '尚未导入',
-          ],
-          ['未关闭问题', `${project.openIssueCount} 个`],
-        ].map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
+    <section
+      ref={summary}
+      className="npi-project-summary"
+      aria-label="项目基本信息"
+    >
+      <div className="npi-profile-heading">
+        <div className="npi-profile-identity">
+          <div className="npi-profile-line">
+            <span className="npi-profile-code">
+              项目编号 <b>{project.code}</b>
+            </span>
+            <span className="npi-profile-stage">
+              {stageLabels[project.currentNpiStage]}
+            </span>
+            {status}
           </div>
-        ))}
-      </dl>
+          <h1>{projectTitle(project)}</h1>
+        </div>
+        <div
+          className="npi-project-management"
+          role="group"
+          aria-label="项目管理"
+        >
+          {children}
+        </div>
+      </div>
+      <div className="npi-profile-main">
+        <Facts
+          fields={[
+            ['客户', profile.customer],
+            ['电机编码', profile.motorCode],
+            [
+              '订单台数',
+              profile.orderQuantity ? profile.orderQuantity + ' 台' : '',
+            ],
+            ['项目负责人', owner(project.technicalOwnerId)],
+            ['制造负责人', owner(project.manufacturingOwnerId)],
+            ['要求齐套日期', project.requiredKitDate],
+            ['样机要求日期', project.prototypeRequiredDate],
+          ]}
+        />
+        <button
+          type="button"
+          className="npi-profile-toggle"
+          aria-expanded={showDetails}
+          aria-controls={detailsId}
+          title="查看用途、电机参数、整机承诺与创建信息"
+          onClick={() => setShowDetails(!showDetails)}
+        >
+          {showDetails ? '收起详情' : '更多信息'}
+          <ChevronDown size={15} aria-hidden="true" />
+        </button>
+      </div>
+      <div id={detailsId} hidden={!showDetails} className="npi-profile-details">
+        <Facts
+          fields={[
+            ['用途 / 应用场景', profile.application],
+            [
+              '额定功率',
+              profile.ratedPowerKw ? profile.ratedPowerKw + ' kW' : '',
+            ],
+            [
+              '额定电压',
+              profile.ratedVoltageV ? profile.ratedVoltageV + ' V' : '',
+            ],
+            ['极数', profile.poles],
+            [
+              '整机承诺完成',
+              project.kit.manufacturingCommittedKitDate || '待回复',
+            ],
+            [
+              '当前 BOM 版本',
+              latest
+                ? 'V' + latest.versionNo + ' · ' + latest.rowCount + ' 项'
+                : '尚未导入',
+            ],
+            ['未关闭问题', project.openIssueCount + ' 个'],
+            ['创建人', project.createdBy ? owner(project.createdBy) : '未记录'],
+            [
+              '创建日期',
+              new Date(project.createdAt).toLocaleDateString('zh-CN', {
+                timeZone: 'Asia/Shanghai',
+              }),
+            ],
+            ...(!profile.motorType
+              ? [['电机类型', '未分类'] as [string, string]]
+              : []),
+          ]}
+        />
+      </div>
+      <ProjectNote key={note} text={note} />
+      {meta.actor.role === 'supervisor' &&
+        project.currentNpiStage !== 'completed' && (
+          <p className="npi-profile-hint">
+            主管可调整项目及物料计划，修改须说明原因。承诺回复与完成确认由责任人办理。
+          </p>
+        )}
     </section>
   )
 }

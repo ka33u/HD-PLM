@@ -209,6 +209,10 @@ function NpiSettings(props: Parameters<typeof SettingsPanel>[0]) {
   )
   return <SettingsPanel {...props} api={api} readAccounts={readAccounts} />
 }
+const NpiProjectDocuments = lazyReadPanel(
+  () => import('./NpiProjectDocuments').then((m) => m.NpiProjectDocuments),
+  ({ projectId }) => '/projects/' + projectId + '/documents',
+)
 const NpiProjectHistory = lazyPanel(() =>
   import('./NpiProjectHistory').then((m) => m.NpiProjectHistory),
 )
@@ -311,14 +315,16 @@ export function NpiWorkspace() {
   const [bomLoading, setBomLoading] = useState<string | null>(null)
   const [externalOpen, setExternalOpen] = useState(false)
   const [projectEditOpen, setProjectEditOpen] = useState(false)
-  const canEditProject = !!(
+  const canManageProject = !!(
     project &&
     meta &&
-    project.currentNpiStage !== 'completed' &&
-    (['admin', 'supervisor'].includes(meta.actor.role) ||
+    (meta.actor.role === 'admin' ||
       (meta.actor.role === 'technical' &&
         meta.actor.id === project.technicalOwnerId))
   )
+  const canEditProject =
+    project?.currentNpiStage !== 'completed' &&
+    (canManageProject || meta?.actor.role === 'supervisor')
   const [modal, setModal] = useState<Modal | null>(null),
     [modalError, setModalError] = useState('')
   const [reconciliation, setReconciliation] =
@@ -353,6 +359,26 @@ export function NpiWorkspace() {
   const fileOperation = useNpiFileOperation(fileItem?.id || null)
   const [historyItem, setHistoryItem] = useState<NpiTracking | null>(null),
     [diff, setDiff] = useState<Array<BomDifference> | null>(null)
+  const [focusedRecord, setFocusedRecord] = useState<string>()
+  const tabList = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const list = tabList.current
+    if (!list || view !== 'project') return
+    const reveal = () => {
+      const active = list.querySelector<HTMLElement>(
+        '[role="tab"][data-state="active"]',
+      )
+      if (!active || list.scrollWidth <= list.clientWidth) return
+      const bounds = list.getBoundingClientRect()
+      const button = active.getBoundingClientRect()
+      if (button.right > bounds.right || button.left < bounds.left)
+        list.scrollLeft +=
+          button.left - bounds.left - (bounds.width - button.width) / 2
+    }
+    reveal()
+    window.addEventListener('resize', reveal)
+    return () => window.removeEventListener('resize', reveal)
+  }, [tab, view, project?.id])
   const [focusedItemId, setFocusedItemId] = useState<string | null>(null)
   const [navigationRevision, setNavigationRevision] = useState(0)
   useEffect(() => {
@@ -675,7 +701,12 @@ export function NpiWorkspace() {
           ? initialTab
           : 'overview'
       setTabState(nextTab)
-      const url = projectLocation(id, nextTab, origin, target?.id)
+      const focus =
+        !updateUrl && nextTab === 'files'
+          ? readWorkspaceLocation(window.location).recordId
+          : undefined
+      setFocusedRecord(focus)
+      const url = projectLocation(id, nextTab, origin, target?.id, focus)
       if (
         updateUrl &&
         url !== window.location.pathname + window.location.search
@@ -1486,6 +1517,7 @@ export function NpiWorkspace() {
     itemId: string | null = null,
     updateUrl = true,
     currentBom = false,
+    recordId?: string,
   ) {
     if (!project) return
     const target = projectTabs.includes(next as (typeof projectTabs)[number])
@@ -1493,7 +1525,14 @@ export function NpiWorkspace() {
       : 'overview'
     setTabState(target)
     setFocusedItemId(itemId)
-    const url = projectLocation(project.id, target, returnView, itemId)
+    setFocusedRecord(target === 'files' ? recordId : undefined)
+    const url = projectLocation(
+      project.id,
+      target,
+      returnView,
+      itemId,
+      recordId,
+    )
     if (updateUrl && url !== window.location.pathname + window.location.search)
       window.history.pushState(null, '', url)
     lastNavigationUrl.current = url
@@ -1585,7 +1624,13 @@ export function NpiWorkspace() {
           setLoading(false)
           setBomLoading(null)
           setReturnView(destination)
-          changeProjectTab(route.tab, route.itemId || null, false)
+          changeProjectTab(
+            route.tab,
+            route.itemId || null,
+            false,
+            false,
+            route.recordId,
+          )
           lastNavigationUrl.current =
             window.location.pathname + window.location.search
         } else
@@ -1977,28 +2022,43 @@ export function NpiWorkspace() {
                 <ArrowLeft size={16} />
                 返回{moduleInfo[returnView].label}
               </button>
-              <div className="npi-project-summary">
-                <div className="npi-heading">
-                  <div>
-                    <div className="npi-eyebrow">{project.code}</div>
-                    <h1>
-                      {projectTitle(project)}{' '}
-                      <Badge status={project.riskStatus} />
-                    </h1>
-                    <p>
-                      订单{' '}
-                      {project.profile.orderQuantity
-                        ? `${project.profile.orderQuantity} 台`
-                        : '台数未填写'}{' '}
-                      · 样机要求 {project.prototypeRequiredDate}
-                    </p>
-                    {meta?.actor.role === 'supervisor' &&
-                      project.currentNpiStage !== 'completed' && (
-                        <p className="npi-muted">
-                          主管可调整项目及物料计划，修改须说明原因。承诺回复与完成确认由责任人办理。
-                        </p>
-                      )}
-                  </div>
+              {meta && (
+                <NpiProjectOverview
+                  key={project.id}
+                  project={project}
+                  meta={meta}
+                  status={<Badge status={project.riskStatus} />}
+                >
+                  {canEditProject && (
+                    <NpiProjectChange
+                      key={project.id}
+                      open={projectEditOpen}
+                      onOpenChange={setProjectEditOpen}
+                      api={api}
+                      meta={meta}
+                      project={project}
+                      onChanged={async (canContinue) => {
+                        if (!canContinue) navigate('dashboard')
+                        setNotice('项目变更已保存')
+                        await refresh()
+                      }}
+                    />
+                  )}
+                  {canManageProject && (
+                    <NpiProjectInheritance
+                      api={api}
+                      meta={meta}
+                      project={project}
+                      onCreated={async (id, canContinue) => {
+                        setNotice(
+                          '已从相似项目新建，请核对BOM及物料要求日期并安排负责人回复',
+                        )
+                        await refresh()
+                        if (canContinue) await openProject(id)
+                        else navigate('dashboard')
+                      }}
+                    />
+                  )}
                   {projectSummary && (
                     <ProjectExport
                       rows={[projectSummary]}
@@ -2007,97 +2067,41 @@ export function NpiWorkspace() {
                       scope={project.code}
                     />
                   )}
-                </div>
-                {(meta?.actor.role === 'admin' ||
-                  (meta?.actor.role === 'technical' &&
-                    meta.actor.id === project.technicalOwnerId) ||
-                  (meta?.actor.role === 'supervisor' &&
-                    project.currentNpiStage !== 'completed')) && (
-                  <div
-                    className="npi-project-management"
-                    role="group"
-                    aria-label="项目管理"
-                  >
-                    <span>项目管理</span>{' '}
-                    {meta && canEditProject && (
-                      <NpiProjectChange
-                        key={project.id}
-                        open={projectEditOpen}
-                        onOpenChange={setProjectEditOpen}
-                        api={api}
-                        meta={meta}
-                        project={project}
-                        onChanged={async (canContinue) => {
-                          if (!canContinue) navigate('dashboard')
-                          setNotice('项目变更已保存')
-                          await refresh()
-                        }}
-                      />
-                    )}
-                    {meta &&
-                      (meta.actor.role === 'admin' ||
-                        (meta.actor.role === 'technical' &&
-                          meta.actor.id === project.technicalOwnerId)) && (
-                        <NpiProjectInheritance
-                          api={api}
-                          meta={meta}
-                          project={project}
-                          onCreated={async (id, canContinue) => {
-                            setNotice(
-                              '已从相似项目新建，请核对BOM及物料要求日期并安排负责人回复',
-                            )
-                            await refresh()
-                            if (canContinue) await openProject(id)
-                            else navigate('dashboard')
-                          }}
-                        />
-                      )}
-                    {(meta?.actor.role === 'admin' ||
-                      (meta?.actor.role === 'technical' &&
-                        meta.actor.id === project.technicalOwnerId)) && (
-                      <button
-                        className="npi-button secondary npi-delete-project"
-                        onClick={() =>
-                          openModal({
-                            title: '删除项目（移入回收站）',
-                            help: '项目将从待办与报表移除，全部资料和历史保留，可在项目回收站恢复。请输入项目编号确认。',
-                            path: `/projects/${project.id}/trash`,
-                            fixed: {
-                              action: 'delete',
-                              expectedVersion: project.version,
+                  {canManageProject && (
+                    <button
+                      className="npi-button secondary npi-delete-project"
+                      title="删除项目"
+                      aria-label="删除项目"
+                      onClick={() =>
+                        openModal({
+                          title: '删除项目（移入回收站）',
+                          help: '项目将从待办与报表移除，全部资料和历史保留，可在项目回收站恢复。请输入项目编号确认。',
+                          path: `/projects/${project.id}/trash`,
+                          fixed: {
+                            action: 'delete',
+                            expectedVersion: project.version,
+                          },
+                          fields: [
+                            {
+                              key: 'confirmCode',
+                              label: '确认项目编号',
+                              required: true,
                             },
-                            fields: [
-                              {
-                                key: 'confirmCode',
-                                label: '确认项目编号',
-                                required: true,
-                              },
-                              {
-                                key: 'reason',
-                                label: '删除原因',
-                                type: 'textarea',
-                                required: true,
-                              },
-                            ],
-                          })
-                        }
-                      >
-                        删除项目
-                      </button>
-                    )}
-                  </div>
-                )}
-                <p className="npi-project-responsibility">
-                  项目负责人：
-                  {meta?.users.find((u) => u.id === project.technicalOwnerId)
-                    ?.name || '未命名'}{' '}
-                  · 制造负责人：
-                  {meta?.users.find(
-                    (u) => u.id === project.manufacturingOwnerId,
-                  )?.name || '未命名'}{' '}
-                  · 当前阶段：{stageNames[project.currentNpiStage]}
-                </p>
-              </div>
+                            {
+                              key: 'reason',
+                              label: '删除原因',
+                              type: 'textarea',
+                              required: true,
+                            },
+                          ],
+                        })
+                      }
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </button>
+                  )}
+                </NpiProjectOverview>
+              )}
               {focusedItem && (
                 <div
                   className="npi-message"
@@ -2119,7 +2123,7 @@ export function NpiWorkspace() {
                 </div>
               )}
               <Tabs value={tab} onValueChange={(v) => changeProjectTab(v)}>
-                <TabsList className="npi-tabs">
+                <TabsList className="npi-tabs" ref={tabList}>
                   <TabsTrigger value="overview">项目流程</TabsTrigger>
                   <TabsTrigger value={tab === 'kit' ? 'kit' : 'manufacturing'}>
                     交付任务
@@ -2220,6 +2224,9 @@ export function NpiWorkspace() {
                     onOpen={() => changeProjectTab('quality')}
                   />
                   <NpiLifecycle
+                    onDocuments={(id) =>
+                      changeProjectTab('files', null, true, false, id)
+                    }
                     key={project.id}
                     project={project}
                     api={api}
@@ -2228,31 +2235,6 @@ export function NpiWorkspace() {
                     advance={advanceProject}
                     onGuides={() => navigate('guides')}
                   />
-                  <details className="npi-project-info-fold">
-                    <summary>项目信息与电机参数</summary>
-                    {meta && (
-                      <NpiProjectOverview
-                        key={project.id}
-                        project={project}
-                        meta={meta}
-                        api={api}
-                        onLocate={(id, type) => {
-                          changeProjectTab(
-                            type === 'manufacturing_node'
-                              ? 'manufacturing'
-                              : 'kit',
-                            id,
-                          )
-                        }}
-                        onTab={changeProjectTab}
-                        onEdit={
-                          canEditProject
-                            ? () => setProjectEditOpen(true)
-                            : undefined
-                        }
-                      />
-                    )}
-                  </details>
                 </TabsContent>
                 <TabsContent value="kit">
                   <div className="npi-kit-dates">
@@ -3082,14 +3064,15 @@ export function NpiWorkspace() {
                   )}
                 </TabsContent>
                 <TabsContent value="files">
-                  <section className="npi-panel">
-                    <NpiFiles
-                      key={project.id}
-                      api={api}
-                      scope={{ kind: 'project', id: project.id }}
-                      readOnly={project.currentNpiStage === 'completed'}
-                    />
-                  </section>
+                  <NpiProjectDocuments
+                    focusedRecord={focusedRecord}
+                    key={project.id}
+                    projectId={project.id}
+                    readOnly={project.currentNpiStage === 'completed'}
+                    revision={workbenchRevision}
+                    api={api}
+                    onChanged={() => refresh()}
+                  />
                 </TabsContent>
                 <TabsContent value="history">
                   <NpiProjectHistory

@@ -537,7 +537,7 @@ export function NpiReports({
             <input
               aria-label="报表项目搜索"
               type="search"
-              placeholder="型号、编号、客户、负责人"
+              placeholder="型号、编号、客户、负责人、备注、用途"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               maxLength={200}

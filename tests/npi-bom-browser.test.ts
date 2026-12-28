@@ -262,7 +262,7 @@ try {
   await tech.getByLabel('额定电压（V）', { exact: true }).fill('380')
   await tech.getByLabel('极数', { exact: true }).fill('8')
   await tech
-    .getByLabel('项目说明', { exact: true })
+    .getByLabel('项目备注', { exact: true })
     .fill('样机开发\n验证温升与装配')
   await tech
     .getByLabel('制造负责人', { exact: true })
@@ -410,7 +410,7 @@ try {
   await tech.getByLabel('额定功率（kW）', { exact: true }).fill('11.000')
   await tech.getByLabel('客户', { exact: true }).fill('协同制造')
   await tech
-    .getByLabel('项目说明', { exact: true })
+    .getByLabel('项目备注', { exact: true })
     .fill('客户确认提高功率\n先验证样机温升')
   await tech
     .getByLabel('变更原因', { exact: true })
@@ -423,7 +423,7 @@ try {
     false,
     'Project profile form fits mobile viewport',
   )
-  await tech.getByLabel('项目说明', { exact: true }).scrollIntoViewIfNeeded()
+  await tech.getByLabel('项目备注', { exact: true }).scrollIntoViewIfNeeded()
   await tech.screenshot({
     path: '/tmp/npi-profile-form-mobile.png',
     fullPage: true,

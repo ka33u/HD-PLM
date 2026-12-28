@@ -22,6 +22,7 @@ export function readWorkspaceLocation(
     view = params.get('view')
   const project = params.get('project'),
     item = params.get('item'),
+    record = params.get('record'),
     tab = params.get('tab')
   return {
     view:
@@ -36,6 +37,9 @@ export function readWorkspaceLocation(
           : null,
     projectId: project && uuid.test(project) ? project : null,
     itemId: item && uuid.test(item) ? item : undefined,
+    ...(tab === 'files' && !item && record && uuid.test(record)
+      ? { recordId: record }
+      : {}),
     tab: projectTabs.includes(tab as ProjectTab)
       ? (tab as ProjectTab)
       : view === 'process' && project
@@ -50,6 +54,7 @@ export function projectLocation(
   tab: string,
   view: ModuleId,
   itemId?: string | null,
+  recordId?: string,
 ) {
   const params = new URLSearchParams({
     view,
@@ -57,5 +62,7 @@ export function projectLocation(
     tab: projectTabs.includes(tab as ProjectTab) ? tab : 'overview',
   })
   if (itemId) params.set('item', itemId)
+  else if (tab === 'files' && recordId && uuid.test(recordId))
+    params.set('record', recordId)
   return '/npi?' + params
 }

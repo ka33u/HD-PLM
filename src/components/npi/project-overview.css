@@ -1,0 +1,234 @@
+/* Keep project context next to the work without pinning long notes over the work area. */
+.npi-project-summary {
+  container: profile / inline-size;
+  background: white;
+  border: 1px solid var(--npi-line);
+  padding: 14px 18px;
+  border-radius: 9px;
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+.npi-profile-heading,
+.npi-profile-main,
+.npi-project-management,
+.npi-profile-line,
+.npi-profile-toggle,
+.npi-profile-note strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.npi-profile-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 9px 18px;
+}
+.npi-profile-identity {
+  flex: 1 1 330px;
+  min-width: 0;
+}
+.npi-profile-line,
+.npi-project-management {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.npi-profile-line {
+  font-size: 12px;
+  color: #566c87;
+}
+.npi-profile-code b {
+  color: #375370;
+  margin: 0 5px 0 2px;
+  font-variant-numeric: tabular-nums;
+}
+.npi-profile-stage,
+.npi-profile-line .npi-badge {
+  font-weight: 600;
+  padding: 2px 8px;
+  line-height: 1.5;
+  border-radius: 4px;
+}
+.npi-profile-stage {
+  color: #165ac2;
+  background: #eaf2ff;
+}
+.npi-project-summary h1 {
+  font-size: 22px;
+  font-weight: 700;
+  margin: 4px 0 0;
+  line-height: 1.35;
+}
+.npi-project-management .npi-button.secondary {
+  padding: 6px 10px;
+  font-size: 12px;
+  min-height: 32px;
+}
+.npi-project-management .npi-button.npi-delete-project {
+  color: #a14848;
+  border-color: transparent;
+  padding: 6px;
+}
+.npi-project-management .npi-delete-project:hover {
+  background: #fff0ee;
+}
+.npi-profile-main,
+.npi-profile-details {
+  border-top: 1px solid #e6ebf2;
+  padding-top: 9px;
+  margin-top: 10px;
+}
+.npi-profile-facts {
+  margin: 0;
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1.5fr 1.35fr 0.8fr 1fr 1fr 1fr 1fr;
+  gap: 9px 12px;
+  min-width: 0;
+}
+.npi-profile-facts > div {
+  min-width: 0;
+}
+.npi-profile-facts dt {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #566c87;
+}
+.npi-profile-facts dd {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 2px 0 0;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.npi-profile-facts dd[data-empty='true'] {
+  color: var(--npi-muted);
+  font-weight: 400;
+}
+.npi-profile-toggle {
+  padding: 5px 0;
+  font-size: 13px;
+  font-weight: 550;
+  color: #155bbf;
+  background: transparent;
+  border: 0;
+  gap: 3px;
+}
+.npi-profile-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.npi-profile-details .npi-profile-facts {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.npi-profile-details .npi-profile-facts > :first-child {
+  grid-column: span 2;
+}
+.npi-profile-note {
+  display: grid;
+  align-items: start;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 12px;
+  padding: 8px 12px;
+  margin-top: 11px;
+  background: #f0f6ff;
+  border-radius: 6px;
+  line-height: 22px;
+}
+.npi-profile-note strong {
+  color: #215da6;
+  font-size: 13px;
+  gap: 6px;
+}
+.npi-profile-note p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.npi-profile-note p[data-expanded='false'] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.npi-profile-note .npi-profile-toggle {
+  padding: 0;
+}
+.npi-profile-note[data-empty='true'] {
+  color: var(--npi-muted);
+  background: #f6f8fb;
+  padding-block: 4px;
+  font-size: 13px;
+}
+.npi-profile-note[data-empty='true'] strong {
+  color: #576d88;
+}
+.npi-profile-hint {
+  color: #586d87;
+  font-size: 13px;
+  margin: 8px 0 0;
+}
+@media (min-width: 1100px) and (min-height: 800px) {
+  .npi-content:not(.npi-bom-layout)
+    > .npi-project-summary[data-compact]:not(:has([aria-expanded='true'])) {
+    position: sticky;
+    z-index: 10;
+    top: 0;
+  }
+}
+@container profile (max-width: 895px) {
+  .npi-profile-main {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .npi-profile-main > .npi-profile-toggle {
+    grid-area: 1 / 4;
+  }
+  .npi-profile-main .npi-profile-facts {
+    display: contents;
+  }
+  .npi-profile-details .npi-profile-facts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .npi-project-summary {
+    padding: 11px 12px;
+  }
+}
+@container profile (max-width: 575px) {
+  .npi-project-summary h1 {
+    font-size: 18px;
+  }
+  .npi-profile-main,
+  .npi-profile-details .npi-profile-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 10px;
+  }
+  .npi-profile-main > .npi-profile-toggle {
+    grid-area: 2 / 2;
+  }
+  .npi-profile-facts dd {
+    font-size: 13px;
+    margin-top: 0;
+  }
+  .npi-profile-line,
+  .npi-project-management {
+    gap: 4px;
+  }
+  .npi-project-management .npi-button.secondary {
+    padding: 5px 6px;
+    gap: 4px;
+  }
+  .npi-profile-note {
+    grid-template-columns: 1fr auto;
+    padding: 7px 10px;
+    gap: 3px;
+  }
+  .npi-profile-note p {
+    grid-row: 2;
+    grid-column: 1/-1;
+    font-size: 13px;
+  }
+  .npi-profile-note[data-empty='true'] p {
+    grid-row: 1;
+    grid-column: 2;
+  }
+}

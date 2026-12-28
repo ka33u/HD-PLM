@@ -63,6 +63,10 @@ const projectColumns: Column[] = [
   ['电机编码', 24, '@'],
   ['应用场景', 32],
   ['风险提示', 54],
+  ['项目备注', 58, '@'],
+  ['额定功率（kW）', 20],
+  ['额定电压（V）', 20],
+  ['极数', 10],
 ]
 const taskColumns: Column[] = [
   ['项目编号', 23, '@'],
@@ -131,7 +135,16 @@ function setup(
       if (color || row.number % 2) cell.fill = fill(color || 'F1F6FB')
       if (cell.value instanceof Date) cell.numFmt = 'yyyy-mm-dd'
       else if (format) cell.numFmt = format
-      cell.alignment = { vertical: 'middle', shrinkToFit: true }
+      if (name === '项目备注' && typeof cell.value === 'string' && cell.value) {
+        cell.alignment = { vertical: 'middle', wrapText: true }
+        const lines = cell.value
+          .split(/\r?\n/)
+          .reduce(
+            (sum, line) => sum + Math.max(1, Math.ceil(line.length / 26)),
+            0,
+          )
+        row.height = Math.min(lines, 5) * 17 + 6
+      } else cell.alignment = { vertical: 'middle', shrinkToFit: true }
       cell.font = {
         name: '等线',
         size: 11,
@@ -255,6 +268,10 @@ export async function buildProjectWorkbook(
         p.profile.motorCode,
         p.profile.application,
         kit.alerts.map((a) => a.message).join(' / '),
+        p.profile.description,
+        Number(p.profile.ratedPowerKw) || null,
+        Number(p.profile.ratedVoltageV) || null,
+        Number(p.profile.poles) || null,
       ],
       {
         当前阶段: p.currentNpiStage,

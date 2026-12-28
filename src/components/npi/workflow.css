@@ -112,29 +112,6 @@
 .npi-stage-note svg {
   flex-shrink: 0;
 }
-.npi-project-management {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin: 0 0 14px;
-  padding: 10px 0;
-  border-top: 1px solid #e4ecf5;
-}
-.npi-project-management > span {
-  font-size: 12px;
-  color: #8190a5;
-  margin-right: 8px;
-}
-.npi-project-management .npi-button {
-  font-size: 12px;
-  padding: 6px 10px;
-}
-.npi-project-management .npi-delete-project {
-  margin-left: auto;
-  color: #985b5b;
-  border-color: #e9dada;
-}
 .npi-node-reply-entry {
   display: flex;
   align-items: center;
@@ -189,12 +166,6 @@
   }
   .npi-stage-note {
     padding: 12px;
-  }
-  .npi-project-management {
-    gap: 6px;
-  }
-  .npi-project-management > span {
-    flex-basis: 100%;
   }
   .npi-node-reply-entry {
     flex-direction: column;

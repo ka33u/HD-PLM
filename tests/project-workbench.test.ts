@@ -420,6 +420,9 @@ try {
     await d.getByLabel('订单台数', { exact: true }).fill('24')
     await d.getByLabel('电机型号', { exact: true }).fill('YBX-NEW')
     await d.getByLabel('电机编码', { exact: true }).fill('MOTOR-UI-NEW')
+    const note =
+      '首件装配后复核\n客户要求\n保留样件\n' + 'M'.repeat(3920) + '\n再次确认'
+    await d.getByLabel('项目备注', { exact: true }).fill(note)
     await d
       .getByLabel('技术负责人', { exact: true })
       .selectOption(f.actors.technical!.id)
@@ -434,6 +437,29 @@ try {
     const created = projects.find((r: any) => r.motorModel === 'YBX-NEW')
     assert(created)
     assert.equal(created.profile.orderQuantity, '24')
+    assert.equal(created.profile.description, note)
+    await p.goto(
+      root + '/npi?view=projects&project=' + created.id + '&tab=overview',
+    )
+    const info = p.getByRole('region', { name: '项目基本信息' })
+    const text = info.locator('.npi-profile-note p')
+    await expect(text).toBeVisible()
+    assert.equal(await text.textContent(), note)
+    for (const width of [1440, 810, 390, 320]) {
+      await p.setViewportSize({ width, height: 844 })
+      await expect(info).toContainText('MOTOR-UI-NEW')
+      await info.getByRole('button', { name: '展开备注' }).click()
+      assert(
+        await text.evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
+      )
+      assert(
+        await p.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth + 1,
+        ),
+      )
+      await info.getByRole('button', { name: '收起备注' }).click()
+      assert(await text.evaluate((el) => el.scrollHeight > el.clientHeight))
+    }
     assert.equal(created.profile.motorType, '高效防爆电机')
     assert.equal(
       (await f.detail(created.id)).items.find(
@@ -490,6 +516,9 @@ try {
     const before = await f.detail(id)
     const p = await page('technical')
     await p.goto(`${root}/npi?view=projects&project=${id}&tab=history`)
+    const info = p.getByRole('region', { name: '项目基本信息' })
+    const note = info.locator('.npi-profile-note p')
+    await expect(note).toHaveText('未填写')
     await p.getByRole('button', { name: '编辑项目信息', exact: true }).click()
     const d = p.getByRole('dialog')
     await expect(d.locator('input[name=code]')).toHaveCount(1)
@@ -511,7 +540,7 @@ try {
     await d.getByLabel('额定电压（V）', { exact: true }).fill('380')
     await d.getByLabel('极数', { exact: true }).fill('4')
     await d
-      .getByLabel('项目说明', { exact: true })
+      .getByLabel('项目备注', { exact: true })
       .fill('保留已有整机任务及承诺')
     await d.getByLabel('变更原因', { exact: true }).fill('客户确认最终资料')
     await d.getByText('计划日期与负责人', { exact: true }).click()
@@ -537,6 +566,17 @@ try {
     await d.getByRole('button', { name: '预览变更', exact: true }).click()
     await d.getByRole('button', { name: '确认变更', exact: true }).click()
     await expect(d).toHaveCount(0)
+    await expect(note).toHaveText('保留已有整机任务及承诺')
+    for (const value of [
+      'ORDER-EDIT-002',
+      'TYC-NEW',
+      'MOTOR-EDIT-002',
+      '资料编辑验证客户',
+      '22 台',
+      fields.requiredKitDate,
+      fields.prototypeRequiredDate,
+    ])
+      await expect(info).toContainText(value)
     const after = await f.detail(id)
     assert.equal(after.code, 'ORDER-EDIT-002')
     assert.equal(after.motorModel, 'TYC-NEW')
@@ -585,10 +625,17 @@ try {
     assert.equal(history.item.motorCode, 'MOTOR-EDIT-002')
     assert.equal(history.history.length, 1)
     await p.getByRole('tab', { name: '项目流程', exact: true }).click()
-    await p.getByText('项目信息与电机参数', { exact: true }).click()
-    await p
-      .getByRole('button', { name: '编辑概览项目信息', exact: true })
+    await expect(note).toHaveText(after.profile.description)
+    await info.getByRole('button', { name: '更多信息' }).click()
+    for (const value of ['风机驱动', '75 kW', '380 V', '2026-11-18'])
+      await expect(info.getByText(value, { exact: true })).toBeVisible()
+    await info.getByRole('button', { name: '收起详情' }).click()
+    await info
+      .getByRole('button', { name: '编辑项目信息', exact: true })
       .click()
+    await expect(d.getByLabel('项目备注', { exact: true })).toHaveValue(
+      after.profile.description,
+    )
     await expect(d.getByLabel('电机编码', { exact: true })).toHaveValue(
       'MOTOR-EDIT-002',
     )
@@ -614,6 +661,11 @@ try {
     await expect(
       mfg.getByRole('button', { name: '编辑项目信息', exact: true }),
     ).toHaveCount(0)
+    await expect(
+      mfg
+        .getByRole('region', { name: '项目基本信息' })
+        .locator('.npi-profile-note p'),
+    ).toHaveText(after.profile.description)
     await mfg.getByLabel('搜索交付任务', { exact: true }).fill('MOTOR-EDIT-002')
     const row = mfg.locator(`[data-npi-item="${whole.id}"]`)
     await expect(row).toContainText('MOTOR-EDIT-002')
